@@ -4,37 +4,42 @@ namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use App\Models\Sensor;
+use App\Models\User;
+use Carbon\Carbon;
 
 class SensorController extends Controller
 {
     public function index()
     {
-        // Consultas para Invernadero 1
         $sensoresInvernadero = Sensor::whereIn('esp32_id', ['INVERNADERO 1', 'INVERNADERO_1'])
                                     ->latest()
                                     ->paginate(10, ['*'], 'inv_page');
                                     
-        // Consultas para Invernadero 2
         $sensoresInvernadero2 = Sensor::whereIn('esp32_id', ['INVERNADERO 2', 'INVERNADERO_2'])
                                     ->latest()
                                     ->paginate(10, ['*'], 'inv2_page');
 
-        // Consultas para Invernadero 3
         $sensoresInvernadero3 = Sensor::whereIn('esp32_id', ['INVERNADERO 3', 'INVERNADERO_3'])
                                     ->latest()
                                     ->paginate(10, ['*'], 'inv3_page');
 
-        // Consultas para Electroválvulas
         $sensoresElectrovalvulas = Sensor::whereIn('esp32_id', ['ELECTROVALBULAS', 'ELECTROVÁLVULAS'])
                                        ->latest()
                                        ->paginate(10, ['*'], 'electro_page');
 
-        // Obtener la configuración de horarios para los invernaderos y electroválvulas
         $configInv1 = DB::table('invernadero_configuraciones')->where('esp32_id', 'INVERNADERO 1')->first();
         $configInv2 = DB::table('invernadero_configuraciones')->where('esp32_id', 'INVERNADERO 2')->first();
         $configInv3 = DB::table('invernadero_configuraciones')->where('esp32_id', 'INVERNADERO 3')->first();
         $configElectro = DB::table('invernadero_configuraciones')->where('esp32_id', 'ELECTROVALBULAS')->first();
+
+        // Alertas activas de HOY que aún no han sido aceptadas
+        $alertasActivas = DB::table('alertas_temperatura')
+            ->where('fecha', Carbon::today()->toDateString())
+            ->where('aceptada', false)
+            ->orderBy('updated_at', 'desc')
+            ->get();
         
         return view('telemetria.index', compact(
             'sensoresInvernadero', 
@@ -44,14 +49,13 @@ class SensorController extends Controller
             'configInv1',
             'configInv2',
             'configInv3',
-            'configElectro'
+            'configElectro',
+            'alertasActivas'
         ));
     }
 
-    // --- NUEVO MÉTODO PARA MOSTRAR LA VISTA DE HISTORIAL PAGINADO CON FILTROS DE FECHA ---
     public function historial(Request $request, $tipo)
     {
-        // 1. Determinar los IDs del ESP32 según el $tipo que llega por URL
         $esp32Ids = match ($tipo) {
             'invernadero1'    => ['INVERNADERO 1', 'INVERNADERO_1'],
             'invernadero2'    => ['INVERNADERO 2', 'INVERNADERO_2'],
@@ -60,10 +64,8 @@ class SensorController extends Controller
             default           => abort(404),
         };
 
-        // 2. Iniciar la consulta base
         $query = Sensor::whereIn('esp32_id', $esp32Ids);
 
-        // 3. Aplicar los filtros de fecha si el usuario los mandó
         if ($request->filled('fecha_inicio')) {
             $query->where('created_at', '>=', $request->fecha_inicio);
         }
@@ -72,7 +74,6 @@ class SensorController extends Controller
             $query->where('created_at', '<=', $request->fecha_fin);
         }
 
-        // 4. Obtener registros paginados, usando ->withQueryString() para no perder los filtros al cambiar de página
         $registros = $query->latest()
                            ->paginate(25)
                            ->withQueryString();
@@ -80,13 +81,18 @@ class SensorController extends Controller
         return view('telemetria.historial', compact('registros', 'tipo'));
     }
 
-    // --- MÉTODO PARA LA ACTUALIZACIÓN EN VIVO INDEPENDIENTE ---
     public function obtenerDatosEnVivo()
     {
         $inv1 = Sensor::whereIn('esp32_id', ['INVERNADERO 1', 'INVERNADERO_1'])->latest()->take(10)->get();
         $inv2 = Sensor::whereIn('esp32_id', ['INVERNADERO 2', 'INVERNADERO_2'])->latest()->take(10)->get();
         $inv3 = Sensor::whereIn('esp32_id', ['INVERNADERO 3', 'INVERNADERO_3'])->latest()->take(10)->get();
         $electro = Sensor::whereIn('esp32_id', ['ELECTROVALBULAS', 'ELECTROVÁLVULAS'])->latest()->take(10)->get();
+
+        $alertas = DB::table('alertas_temperatura')
+            ->where('fecha', Carbon::today()->toDateString())
+            ->where('aceptada', false)
+            ->orderBy('updated_at', 'desc')
+            ->get();
 
         return response()->json([
             'invernadero1' => [
@@ -105,10 +111,23 @@ class SensorController extends Controller
                 'ultimo_id' => optional($electro->first())->id,
                 'datos' => $electro
             ],
+            'alertas' => $alertas,
         ]);
     }
 
-    // Método para guardar los cambios de horarios hechos desde la vista web
+    public function aceptarAlerta($id)
+    {
+        DB::table('alertas_temperatura')
+            ->where('id', $id)
+            ->update([
+                'aceptada'    => true,
+                'aceptada_at' => now(),
+                'updated_at'  => now(),
+            ]);
+
+        return response()->json(['status' => 'ok']);
+    }
+
     public function actualizarConfiguracion(Request $request)
     {
         $esp32Id = $request->input('esp32_id', 'INVERNADERO 3');
@@ -126,20 +145,21 @@ class SensorController extends Controller
         return back()->with('success', 'Configuración de horarios actualizada correctamente.');
     }
 
-   public function almacenar(Request $request)
+    public function almacenar(Request $request)
     {
-        // Validamos que el dispositivo envíe obligatoriamente un identificador válido
         $request->validate([
             'esp32_id' => 'required|string|in:INVERNADERO 1,INVERNADERO_1,INVERNADERO 2,INVERNADERO_2,INVERNADERO 3,INVERNADERO_3,ELECTROVALBULAS,ELECTROVÁLVULAS'
         ]);
 
         $esp32Id = $request->input('esp32_id');
+        $tempAmbiente = $request->input('temp_ambiente', $request->input('temp_ambient'));
+        $humAmbiente = $request->input('humedad_ambiente', $request->input('hum_ambient'));
         $pesoRecibido = $request->input('peso_hx711', $request->input('peso', 0));
 
         $id = DB::table('sensores_invernadero')->insertGetId([
             'esp32_id'          => $esp32Id,
-            'temp_ambiente'     => $request->input('temp_ambiente', $request->input('temp_ambient')),
-            'humedad_ambiente'  => $request->input('humedad_ambiente', $request->input('hum_ambient')),
+            'temp_ambiente'     => $tempAmbiente,
+            'humedad_ambiente'  => $humAmbiente,
             'calidad_aire_eco2' => $request->input('calidad_aire_eco2'),
             'calidad_aire_tvoc' => $request->input('calidad_aire_tvoc'),
             'luz_lux'           => $request->input('luz_lux'),
@@ -163,10 +183,13 @@ class SensorController extends Controller
             'created_at'        => now(),
         ]);
 
+        // --- VERIFICAR ALERTA DE TEMPERATURA SOLO PARA INVERNADERO 1 Y 2 ---
+        $this->verificarAlertaTemperatura($esp32Id, $tempAmbiente, $humAmbiente);
+
         // --- CONSULTAR HORARIOS DINÁMICOS DESDE LA BASE DE DATOS ---
         $config = DB::table('invernadero_configuraciones')->where('esp32_id', $esp32Id)->first();
         
-        $intervaloMilisegundos = 3000; // Valor por defecto
+        $intervaloMilisegundos = 3000;
 
         if ($config) {
             $horaActual = now()->format('H:i:s');
@@ -183,5 +206,164 @@ class SensorController extends Controller
             'id_registro' => $id,
             'siguiente_intervalo_ms' => $intervaloMilisegundos
         ], 200);
+    }
+
+    private function verificarAlertaTemperatura($esp32Id, $tempAmbiente, $humAmbiente)
+    {
+        $zona = match ($esp32Id) {
+            'INVERNADERO 1', 'INVERNADERO_1' => 'INVERNADERO 1',
+            'INVERNADERO 2', 'INVERNADERO_2' => 'INVERNADERO 2',
+            default => null,
+        };
+
+        if (!$zona || $tempAmbiente === null || $tempAmbiente === '') {
+            return;
+        }
+
+        $temp = (float) $tempAmbiente;
+        $hum  = (float) ($humAmbiente ?? 0);
+
+        // Evita falsas alarmas si el switch físico del sensor está apagado (0°C y 0%)
+        if ($temp == 0 && $hum == 0) {
+            return;
+        }
+
+        if ($temp > 37 || $temp < 5) {
+            $hoy = Carbon::today()->toDateString();
+            $tipoAlerta = $temp > 37 ? 'alta' : 'baja';
+
+            $alertaHoy = DB::table('alertas_temperatura')
+                ->where('esp32_id', $zona)
+                ->where('fecha', $hoy)
+                ->first();
+
+            if (!$alertaHoy) {
+                // Primera vez hoy: se guarda y se envía notificación push
+                DB::table('alertas_temperatura')->insert([
+                    'esp32_id'    => $zona,
+                    'fecha'       => $hoy,
+                    'temperatura' => $temp,
+                    'tipo_alerta' => $tipoAlerta,
+                    'aceptada'    => false,
+                    'created_at'  => now(),
+                    'updated_at'  => now(),
+                ]);
+
+                $this->enviarAlertaAdministradores($zona, $temp, $tipoAlerta);
+            } elseif (!$alertaHoy->aceptada) {
+                // Sigue activa hoy sin aceptar: solo actualiza la temperatura visible (sin hacer spam de push)
+                DB::table('alertas_temperatura')
+                    ->where('id', $alertaHoy->id)
+                    ->update([
+                        'temperatura' => $temp,
+                        'tipo_alerta' => $tipoAlerta,
+                        'updated_at'  => now(),
+                    ]);
+            }
+            // Si $alertaHoy->aceptada es true, no hace nada por el resto del día.
+        }
+    }
+
+    private function enviarAlertaAdministradores($invernadero, $temperatura, $tipoAlerta)
+    {
+        $admins = User::where('rol', 'administrador')
+            ->whereNotNull('fcm_token')
+            ->get();
+
+        $projectId = "unitasrubraalertas";
+
+        $titulo = $tipoAlerta === 'alta'
+            ? '🔥 Alerta: Temperatura Alta'
+            : '❄️ Alerta: Temperatura Baja';
+
+        $rangoTexto = $tipoAlerta === 'alta' ? 'mayor a 37°C' : 'menor a 5°C';
+        $mensaje = "{$invernadero} registró {$temperatura}°C ({$rangoTexto}). Entra a la app para aceptar la alerta.";
+
+        $jsonPath = storage_path('app/firebase-credentials.json');
+        if (!file_exists($jsonPath)) {
+            Log::error("FCM Error: No se encontró el archivo firebase-credentials.json en storage/app/");
+            return;
+        }
+
+        $jsonKey = json_decode(file_get_contents($jsonPath), true);
+
+        foreach ($admins as $admin) {
+            try {
+                $now = time();
+                $header = json_encode(['alg' => 'RS256', 'typ' => 'JWT']);
+                $payload = json_encode([
+                    'iss' => $jsonKey['client_email'],
+                    'scope' => 'https://www.googleapis.com/auth/firebase.messaging',
+                    'aud' => $jsonKey['token_uri'],
+                    'iat' => $now,
+                    'exp' => $now + 3600
+                ]);
+
+                $base64UrlHeader = str_replace(['+', '/', '='], ['-', '_', ''], base64_encode($header));
+                $base64UrlPayload = str_replace(['+', '/', '='], ['-', '_', ''], base64_encode($payload));
+
+                $signature = '';
+                openssl_sign($base64UrlHeader . "." . $base64UrlPayload, $signature, $jsonKey['private_key'], OPENSSL_ALGO_SHA256);
+                $base64UrlSignature = str_replace(['+', '/', '='], ['-', '_', ''], base64_encode($signature));
+
+                $jwt = $base64UrlHeader . "." . $base64UrlPayload . "." . $base64UrlSignature;
+
+                $ch = curl_init($jsonKey['token_uri']);
+                curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+                curl_setopt($ch, CURLOPT_POST, true);
+                curl_setopt($ch, CURLOPT_POSTFIELDS, http_build_query([
+                    'grant_type' => 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+                    'assertion' => $jwt
+                ]));
+                $response = curl_exec($ch);
+                curl_close($ch);
+
+                $tokenData = json_decode($response, true);
+                if (!isset($tokenData['access_token'])) {
+                    Log::error("FCM Error: No se pudo obtener el access_token. Respuesta: " . $response);
+                    continue;
+                }
+                $accessToken = $tokenData['access_token'];
+
+                $fcmPayload = [
+                    'message' => [
+                        'token' => $admin->fcm_token,
+                        'notification' => [
+                            'title' => $titulo,
+                            'body' => $mensaje
+                        ],
+                        'android' => [
+                            'priority' => 'HIGH',
+                            'notification' => [
+                                'sound' => 'default',
+                                'default_sound' => true,
+                                'default_vibrate_timings' => true
+                            ]
+                        ]
+                    ]
+                ];
+
+                $ch = curl_init('https://fcm.googleapis.com/v1/projects/' . $projectId . '/messages:send');
+                curl_setopt($ch, CURLOPT_CUSTOMREQUEST, "POST");
+                curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($fcmPayload));
+                curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+                curl_setopt($ch, CURLOPT_HTTPHEADER, [
+                    'Content-Type: application/json',
+                    'Authorization: Bearer ' . $accessToken
+                ]);
+
+                $result = curl_exec($ch);
+                $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+
+                if ($httpCode !== 200) {
+                    Log::error("FCM Error HTTP $httpCode al enviar al admin ID {$admin->id}: " . $result);
+                }
+
+                curl_close($ch);
+            } catch (\Exception $e) {
+                Log::error("FCM Exception: " . $e->getMessage());
+                continue;
+            }
+        }
     }
 }

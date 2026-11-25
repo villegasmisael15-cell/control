@@ -182,6 +182,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/telemetria/configurar', [SensorController::class, 'actualizarConfiguracion'])->name('telemetria.configurar');
         Route::get('/telemetria/en-vivo', [SensorController::class, 'obtenerDatosEnVivo'])->name('telemetria.envivo');
         Route::get('/telemetria/historial/{tipo}', [SensorController::class, 'historial'])->name('telemetria.historial');
+        Route::post('/telemetria/alertas/{id}/aceptar', [SensorController::class, 'aceptarAlerta'])->name('telemetria.alerta.aceptar');
     });
 }); // Cierre correcto del middleware global group
 

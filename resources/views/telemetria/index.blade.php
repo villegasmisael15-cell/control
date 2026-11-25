@@ -32,7 +32,7 @@
         </div>
     </nav>
 
-    <!-- Contenido Principal -->
+   <!-- Contenido Principal -->
     <main class="max-w-[98%] sm:max-w-[95%] mx-auto px-2 sm:px-4 py-4 sm:py-8 w-full flex-grow space-y-6 sm:space-y-10">
 
         <!-- Cabecera de la sección -->
@@ -43,6 +43,29 @@
                 </h1>
                 <p class="text-gray-600 text-xs sm:text-sm mt-0.5">Monitoreo independiente y actualización inteligente por zona ESP32.</p>
             </div>
+        </div>
+
+        <!-- ================= CONTENEDOR DE ALERTAS DE TEMPERATURA ================= -->
+        <div id="contenedor-alertas" class="space-y-3">
+            @foreach($alertasActivas ?? [] as $alerta)
+                <div id="alerta-{{ $alerta->id }}" class="bg-red-50 border-l-4 border-red-600 text-red-900 p-4 rounded-xl shadow-md flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                    <div class="flex items-start gap-3">
+                        <i class="fa-solid fa-triangle-exclamation text-red-600 text-xl mt-0.5 animate-pulse"></i>
+                        <div>
+                            <p class="font-bold text-sm">
+                                ALERTA DE TEMPERATURA {{ strtoupper($alerta->tipo_alerta) }} — {{ $alerta->esp32_id }}
+                            </p>
+                            <p class="text-xs text-red-800">
+                                Temperatura ambiente actual: <strong>{{ $alerta->temperatura }} °C</strong>
+                                ({{ $alerta->tipo_alerta === 'alta' ? 'mayor a 37 °C' : 'menor a 5 °C' }}).
+                            </p>
+                        </div>
+                    </div>
+                    <button onclick="aceptarAlerta({{ $alerta->id }})" class="bg-red-600 hover:bg-red-700 text-white text-xs font-bold px-4 py-2 rounded-lg transition shadow-xs whitespace-nowrap w-full sm:w-auto cursor-pointer">
+                        <i class="fa-solid fa-check mr-1"></i> Aceptar
+                    </button>
+                </div>
+            @endforeach
         </div>
 
         <!-- ================= SECCIÓN 1: INVERNADERO 1 ================= -->
@@ -461,6 +484,9 @@
                         ultimoIdElectro = data.electrovalvulas.ultimo_id;
                         actualizarTablaElectrovalvulas(data.electrovalvulas.datos);
                     }
+
+                    // Actualizar alertas activas en vivo
+                    renderizarAlertas(data.alertas || []);
                 })
                 .catch(error => console.error('Error al verificar datos en vivo:', error));
         }
@@ -568,17 +594,17 @@
                 let ecVal = s.tds_valor !== null ? parseFloat(s.tds_valor) : 0;
                 let tdsUs = s.tds_valor !== null ? (ecVal * 1000).toFixed(0) : '--';
                 html += `<tr class="hover:bg-gray-50/80 transition">
-            <td class="py-3.5 px-3 font-bold text-cyan-700">${s.peso_bascula_1 !== null ? s.peso_bascula_1 + ' kg' : '--'}</td>
-            <td class="py-3.5 px-3 font-bold text-cyan-700">${s.peso_bascula_2 !== null ? s.peso_bascula_2 + ' kg' : '--'}</td>
-            <td class="py-3.5 px-3 font-medium text-amber-600">${s.he390_valor !== null ? s.he390_valor + ' %' : '--'}</td>
-            <td class="py-3.5 px-3 font-semibold text-emerald-700">${s.ph_valor !== null ? s.ph_valor : '--'}</td>
-            <td class="py-3.5 px-3 font-semibold text-amber-700">${s.tds_valor !== null ? s.tds_valor + ' mS/cm' : '--'}</td>
-            <td class="py-3.5 px-3 font-semibold text-amber-700">${tdsUs !== '--' ? tdsUs + ' uS/cm' : '--'}</td>
-            <td class="py-3.5 px-3 font-medium text-purple-700">${s.temp_infrarrojo !== null ? s.temp_infrarrojo + ' °C' : '--'}</td>
-            <td class="py-3.5 px-3 font-medium text-yellow-600">${s.luz_lux !== null ? s.luz_lux + ' lx' : '--'}</td>
-            <td class="py-3.5 px-3 font-medium text-green-700">${s.temp_ds18b20 !== null ? s.temp_ds18b20 + ' °C' : '--'}</td>
-            <td class="py-3.5 px-3 text-gray-500 text-[11px]">${formatearFecha(s.created_at)}</td>
-        </tr>`;
+                    <td class="py-3.5 px-3 font-bold text-cyan-700">${s.peso_bascula_1 !== null ? s.peso_bascula_1 + ' kg' : '--'}</td>
+                    <td class="py-3.5 px-3 font-bold text-cyan-700">${s.peso_bascula_2 !== null ? s.peso_bascula_2 + ' kg' : '--'}</td>
+                    <td class="py-3.5 px-3 font-medium text-amber-600">${s.he390_valor !== null ? s.he390_valor + ' %' : '--'}</td>
+                    <td class="py-3.5 px-3 font-semibold text-emerald-700">${s.ph_valor !== null ? s.ph_valor : '--'}</td>
+                    <td class="py-3.5 px-3 font-semibold text-amber-700">${s.tds_valor !== null ? s.tds_valor + ' mS/cm' : '--'}</td>
+                    <td class="py-3.5 px-3 font-semibold text-amber-700">${tdsUs !== '--' ? tdsUs + ' uS/cm' : '--'}</td>
+                    <td class="py-3.5 px-3 font-medium text-purple-700">${s.temp_infrarrojo !== null ? s.temp_infrarrojo + ' °C' : '--'}</td>
+                    <td class="py-3.5 px-3 font-medium text-yellow-600">${s.luz_lux !== null ? s.luz_lux + ' lx' : '--'}</td>
+                    <td class="py-3.5 px-3 font-medium text-green-700">${s.temp_ds18b20 !== null ? s.temp_ds18b20 + ' °C' : '--'}</td>
+                    <td class="py-3.5 px-3 text-gray-500 text-[11px]">${formatearFecha(s.created_at)}</td>
+                </tr>`;
             });
             tbody.innerHTML = html;
         }
@@ -612,10 +638,53 @@
             tbody.innerHTML = html;
         }
 
+        function renderizarAlertas(alertas) {
+            const contenedor = document.getElementById('contenedor-alertas');
+            if (!contenedor) return;
+
+            let html = '';
+            alertas.forEach(a => {
+                const rango = a.tipo_alerta === 'alta' ? 'mayor a 37 °C' : 'menor a 5 °C';
+                html += `
+                <div id="alerta-${a.id}" class="bg-red-50 border-l-4 border-red-600 text-red-900 p-4 rounded-xl shadow-md flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                    <div class="flex items-start gap-3">
+                        <i class="fa-solid fa-triangle-exclamation text-red-600 text-xl mt-0.5 animate-pulse"></i>
+                        <div>
+                            <p class="font-bold text-sm">
+                                ALERTA DE TEMPERATURA ${a.tipo_alerta.toUpperCase()} — ${a.esp32_id}
+                            </p>
+                            <p class="text-xs text-red-800">
+                                Temperatura ambiente actual: <strong>${a.temperatura} °C</strong> (${rango}).
+                            </p>
+                        </div>
+                    </div>
+                    <button onclick="aceptarAlerta(${a.id})" class="bg-red-600 hover:bg-red-700 text-white text-xs font-bold px-4 py-2 rounded-lg transition shadow-xs whitespace-nowrap w-full sm:w-auto cursor-pointer">
+                        <i class="fa-solid fa-check mr-1"></i> Aceptar
+                    </button>
+                </div>`;
+            });
+            contenedor.innerHTML = html;
+        }
+
+        function aceptarAlerta(id) {
+            fetch(`/telemetria/alertas/${id}/aceptar`, {
+                method: 'POST',
+                headers: {
+                    'X-CSRF-TOKEN': '{{ csrf_token() }}',
+                    'Accept': 'application/json'
+                }
+            })
+            .then(res => res.json())
+            .then(() => {
+                const el = document.getElementById(`alerta-${id}`);
+                if (el) el.remove();
+            })
+            .catch(err => console.error('Error al aceptar alerta:', err));
+        }
+
         // Consultar cada 5 segundos de forma independiente
         setInterval(verificarYActualizarTelemetria, 5000);
     </script>
-
 </body>
 
 </html>
