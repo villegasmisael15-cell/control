@@ -69,7 +69,7 @@ class ExportarYLimpiarSensores extends Command
                 }
             } elseif ($key === 'invernadero3') {
                 // Faltaban: TDS (uS/cm), Luz, Temp DS18B20
-                fputcsv($file, ['ESP32', 'Bascula 1', 'Bascula 2', 'Suelo HW390', 'pH', 'EC (mS/cm)', 'TDS (uS/cm)', 'Temp IR', 'Luz (Lux)', 'Temp DS18B20', 'Fecha y Hora']);
+                fputcsv($file, ['ESP32', 'Bascula 1', 'Bascula 2', 'Suelo HW390', 'pH', 'EC (mS/cm)', 'TDS (uS/cm)', 'Temp IR', 'Luz (Lux)', 'Temp Suelo', 'Fecha y Hora']);
                 foreach ($registros as $reg) {
                     $fechaFormateada = $reg->created_at ? Carbon::parse($reg->created_at)->format('d/m/Y H:i:s') : '--';
                     $tds = $reg->tds_valor !== null ? ($reg->tds_valor * 1000) : null; // Calculo TDS

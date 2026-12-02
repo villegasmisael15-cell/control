@@ -154,6 +154,7 @@ class SensorController extends Controller
         $esp32Id = $request->input('esp32_id');
         $tempAmbiente = $request->input('temp_ambiente', $request->input('temp_ambient'));
         $humAmbiente = $request->input('humedad_ambiente', $request->input('hum_ambient'));
+        $tempDs18b20 = $request->input('temp_ds18b20');
         $pesoRecibido = $request->input('peso_hx711', $request->input('peso', 0));
 
         $id = DB::table('sensores_invernadero')->insertGetId([
@@ -176,15 +177,15 @@ class SensorController extends Controller
             'ads5_a1'           => $request->input('ads5_a1'),
             'ads5_a2'           => $request->input('ads5_a2'),
             'ads5_a3'           => $request->input('ads5_a3'),
-            'temp_ds18b20'      => $request->input('temp_ds18b20'),
+            'temp_ds18b20'      => $tempDs18b20,
             'peso_bascula_1'    => $request->input('peso_bascula_1'),
             'peso_bascula_2'    => $request->input('peso_bascula_2'),
             'peso_hx711'        => $pesoRecibido,
             'created_at'        => now(),
         ]);
 
-        // --- VERIFICAR ALERTA DE TEMPERATURA SOLO PARA INVERNADERO 1 Y 2 ---
-        $this->verificarAlertaTemperatura($esp32Id, $tempAmbiente, $humAmbiente);
+        // --- VERIFICAR ALERTAS DE TEMPERATURA (AMBIENTE EN INV 1-2, DS18B20 EN INV 1-2-3) ---
+        $this->verificarAlertasTemperatura($esp32Id, $tempAmbiente, $humAmbiente, $tempDs18b20);
 
         // --- CONSULTAR HORARIOS DINÁMICOS DESDE LA BASE DE DATOS ---
         $config = DB::table('invernadero_configuraciones')->where('esp32_id', $esp32Id)->first();
@@ -208,63 +209,79 @@ class SensorController extends Controller
         ], 200);
     }
 
-    private function verificarAlertaTemperatura($esp32Id, $tempAmbiente, $humAmbiente)
+    private function verificarAlertasTemperatura($esp32Id, $tempAmbiente, $humAmbiente, $tempDs18b20)
     {
         $zona = match ($esp32Id) {
             'INVERNADERO 1', 'INVERNADERO_1' => 'INVERNADERO 1',
             'INVERNADERO 2', 'INVERNADERO_2' => 'INVERNADERO 2',
+            'INVERNADERO 3', 'INVERNADERO_3' => 'INVERNADERO 3',
             default => null,
         };
 
-        if (!$zona || $tempAmbiente === null || $tempAmbiente === '') {
+        if (!$zona) {
             return;
         }
 
-        $temp = (float) $tempAmbiente;
-        $hum  = (float) ($humAmbiente ?? 0);
+        // 1. Temperatura Ambiente (solo Invernadero 1 y 2)
+        if (in_array($zona, ['INVERNADERO 1', 'INVERNADERO 2']) && $tempAmbiente !== null && $tempAmbiente !== '') {
+            $temp = (float) $tempAmbiente;
+            $hum  = (float) ($humAmbiente ?? 0);
 
-        // Evita falsas alarmas si el switch físico del sensor está apagado (0°C y 0%)
-        if ($temp == 0 && $hum == 0) {
-            return;
-        }
-
-        if ($temp > 37 || $temp < 5) {
-            $hoy = Carbon::today()->toDateString();
-            $tipoAlerta = $temp > 37 ? 'alta' : 'baja';
-
-            $alertaHoy = DB::table('alertas_temperatura')
-                ->where('esp32_id', $zona)
-                ->where('fecha', $hoy)
-                ->first();
-
-            if (!$alertaHoy) {
-                // Primera vez hoy: se guarda y se envía notificación push
-                DB::table('alertas_temperatura')->insert([
-                    'esp32_id'    => $zona,
-                    'fecha'       => $hoy,
-                    'temperatura' => $temp,
-                    'tipo_alerta' => $tipoAlerta,
-                    'aceptada'    => false,
-                    'created_at'  => now(),
-                    'updated_at'  => now(),
-                ]);
-
-                $this->enviarAlertaAdministradores($zona, $temp, $tipoAlerta);
-            } elseif (!$alertaHoy->aceptada) {
-                // Sigue activa hoy sin aceptar: solo actualiza la temperatura visible (sin hacer spam de push)
-                DB::table('alertas_temperatura')
-                    ->where('id', $alertaHoy->id)
-                    ->update([
-                        'temperatura' => $temp,
-                        'tipo_alerta' => $tipoAlerta,
-                        'updated_at'  => now(),
-                    ]);
+            // Evita falsas alarmas si el switch físico del sensor está apagado (0°C y 0%)
+            if (!($temp == 0 && $hum == 0) && ($temp > 37 || $temp < 5)) {
+                $this->procesarAlerta($zona, 'ambiente', $temp);
             }
-            // Si $alertaHoy->aceptada es true, no hace nada por el resto del día.
+        }
+
+        // 2. Temperatura Suelo DS18B20 (Invernadero 1, 2 y 3)
+        if ($tempDs18b20 !== null && $tempDs18b20 !== '') {
+            $tempSuelo = (float) $tempDs18b20;
+
+            // Ignora -127°C (DEVICE_DISCONNECTED_C) cuando la sonda está desconectada
+            if ($tempSuelo > -100 && ($tempSuelo > 37 || $tempSuelo < 5)) {
+                $this->procesarAlerta($zona, 'ds18b20', $tempSuelo);
+            }
         }
     }
 
-    private function enviarAlertaAdministradores($invernadero, $temperatura, $tipoAlerta)
+    private function procesarAlerta($zona, $sensor, $temp)
+    {
+        $hoy = Carbon::today()->toDateString();
+        $tipoAlerta = $temp > 37 ? 'alta' : 'baja';
+
+        $alertaHoy = DB::table('alertas_temperatura')
+            ->where('esp32_id', $zona)
+            ->where('sensor', $sensor)
+            ->where('fecha', $hoy)
+            ->first();
+
+        if (!$alertaHoy) {
+            // Primera vez hoy: se guarda y se envía notificación push
+            DB::table('alertas_temperatura')->insert([
+                'esp32_id'    => $zona,
+                'sensor'      => $sensor,
+                'fecha'       => $hoy,
+                'temperatura' => $temp,
+                'tipo_alerta' => $tipoAlerta,
+                'aceptada'    => false,
+                'created_at'  => now(),
+                'updated_at'  => now(),
+            ]);
+
+            $this->enviarAlertaAdministradores($zona, $sensor, $temp, $tipoAlerta);
+        } elseif (!$alertaHoy->aceptada) {
+            // Sigue activa hoy sin aceptar: solo actualiza la temperatura visible
+            DB::table('alertas_temperatura')
+                ->where('id', $alertaHoy->id)
+                ->update([
+                    'temperatura' => $temp,
+                    'tipo_alerta' => $tipoAlerta,
+                    'updated_at'  => now(),
+                ]);
+        }
+    }
+
+    private function enviarAlertaAdministradores($invernadero, $sensor, $temperatura, $tipoAlerta)
     {
         $admins = User::where('rol', 'administrador')
             ->whereNotNull('fcm_token')
@@ -272,12 +289,14 @@ class SensorController extends Controller
 
         $projectId = "unitasrubraalertas";
 
+        $nombreSensor = $sensor === 'ds18b20' ? 'Temp. Suelo (DS18B20)' : 'Temp. Ambiente';
+
         $titulo = $tipoAlerta === 'alta'
-            ? '🔥 Alerta: Temperatura Alta'
-            : '❄️ Alerta: Temperatura Baja';
+            ? "🔥 Alerta: {$nombreSensor} Alta"
+            : "❄️ Alerta: {$nombreSensor} Baja";
 
         $rangoTexto = $tipoAlerta === 'alta' ? 'mayor a 37°C' : 'menor a 5°C';
-        $mensaje = "{$invernadero} registró {$temperatura}°C ({$rangoTexto}). Entra a la app para aceptar la alerta.";
+        $mensaje = "{$invernadero} ({$nombreSensor}) registró {$temperatura}°C ({$rangoTexto}). Entra a la app para aceptar la alerta.";
 
         $jsonPath = storage_path('app/firebase-credentials.json');
         if (!file_exists($jsonPath)) {

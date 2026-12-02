@@ -102,7 +102,7 @@
                                 <th class="py-3 px-3 font-semibold text-amber-700">TDS (uS/cm)</th>
                                 <th class="py-3 px-3 font-semibold text-purple-700">Temp. IR Objeto</th>
                                 <th class="py-3 px-3 font-semibold text-yellow-600">Luz (Lux)</th>
-                                <th class="py-3 px-3 font-semibold text-green-700">Temp. DS18B20</th>
+                                <th class="py-3 px-3 font-semibold text-green-700">Temp. Suelo</th>
                                 <th class="py-3 px-3 font-semibold">Fecha y Hora</th>
 
                             @elseif($tipo === 'electrovalvulas')

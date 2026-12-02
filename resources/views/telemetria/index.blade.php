@@ -48,15 +48,18 @@
         <!-- ================= CONTENEDOR DE ALERTAS DE TEMPERATURA ================= -->
         <div id="contenedor-alertas" class="space-y-3">
             @foreach($alertasActivas ?? [] as $alerta)
+                @php
+                    $etiquetaSensor = ($alerta->sensor ?? 'ambiente') === 'ds18b20' ? 'TEMP. SUELO (DS18B20)' : 'TEMP. AMBIENTE';
+                @endphp
                 <div id="alerta-{{ $alerta->id }}" class="bg-red-50 border-l-4 border-red-600 text-red-900 p-4 rounded-xl shadow-md flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
                     <div class="flex items-start gap-3">
                         <i class="fa-solid fa-triangle-exclamation text-red-600 text-xl mt-0.5 animate-pulse"></i>
                         <div>
                             <p class="font-bold text-sm">
-                                ALERTA DE TEMPERATURA {{ strtoupper($alerta->tipo_alerta) }} — {{ $alerta->esp32_id }}
+                                ALERTA DE {{ $etiquetaSensor }} {{ strtoupper($alerta->tipo_alerta) }} — {{ $alerta->esp32_id }}
                             </p>
                             <p class="text-xs text-red-800">
-                                Temperatura ambiente actual: <strong>{{ $alerta->temperatura }} °C</strong>
+                                Lectura actual: <strong>{{ $alerta->temperatura }} °C</strong>
                                 ({{ $alerta->tipo_alerta === 'alta' ? 'mayor a 37 °C' : 'menor a 5 °C' }}).
                             </p>
                         </div>
@@ -336,7 +339,7 @@
                             <th class="py-3 px-3 font-semibold text-amber-700">TDS (uS/cm)</th>
                             <th class="py-3 px-3 font-semibold text-purple-700">Temp. IR Objeto</th>
                             <th class="py-3 px-3 font-semibold text-yellow-600">Luz (Lux)</th>
-                            <th class="py-3 px-3 font-semibold text-green-700">Temp. DS18B20</th>
+                            <th class="py-3 px-3 font-semibold text-green-700">Temp. Suelo</th>
                             <th class="py-3 px-3 font-semibold">Fecha y Hora</th>
                         </tr>
                     </thead>
@@ -638,23 +641,24 @@
             tbody.innerHTML = html;
         }
 
-        function renderizarAlertas(alertas) {
+       function renderizarAlertas(alertas) {
             const contenedor = document.getElementById('contenedor-alertas');
             if (!contenedor) return;
 
             let html = '';
             alertas.forEach(a => {
                 const rango = a.tipo_alerta === 'alta' ? 'mayor a 37 °C' : 'menor a 5 °C';
+                const etiquetaSensor = a.sensor === 'ds18b20' ? 'TEMP. SUELO (DS18B20)' : 'TEMP. AMBIENTE';
                 html += `
                 <div id="alerta-${a.id}" class="bg-red-50 border-l-4 border-red-600 text-red-900 p-4 rounded-xl shadow-md flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
                     <div class="flex items-start gap-3">
                         <i class="fa-solid fa-triangle-exclamation text-red-600 text-xl mt-0.5 animate-pulse"></i>
                         <div>
                             <p class="font-bold text-sm">
-                                ALERTA DE TEMPERATURA ${a.tipo_alerta.toUpperCase()} — ${a.esp32_id}
+                                ALERTA DE ${etiquetaSensor} ${a.tipo_alerta.toUpperCase()} — ${a.esp32_id}
                             </p>
                             <p class="text-xs text-red-800">
-                                Temperatura ambiente actual: <strong>${a.temperatura} °C</strong> (${rango}).
+                                Lectura actual: <strong>${a.temperatura} °C</strong> (${rango}).
                             </p>
                         </div>
                     </div>
