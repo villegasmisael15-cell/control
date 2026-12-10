@@ -6,6 +6,9 @@ use Illuminate\Http\Request;
 use App\Models\User;
 use App\Models\SectorCaracteristica;
 use App\Models\OperadorSector;
+use App\Models\MonitoreoClimaRiego;
+use App\Models\SueloMonitoreo;
+use App\Models\SueloAnalisisRapido;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -17,12 +20,10 @@ class UsuarioController extends Controller
     // Mostrar la lista de usuarios
     public function index()
     {
-        // Si no es administrador ni admin_general (manejado por el Gate), denegar el acceso
         if (Gate::denies('es-administrador')) {
             abort(403, 'No tienes permisos para administrar usuarios.');
         }
 
-        // Obtener todos los usuarios ordenados por nombre
         $usuarios = User::orderBy('name', 'asc')->get();
 
         return view('usuarios.index', compact('usuarios'));
@@ -43,7 +44,6 @@ class UsuarioController extends Controller
         DB::beginTransaction();
 
         try {
-            // 1. Crear el usuario con su rol correspondiente
             $user = User::create([
                 'name'     => $request->name,
                 'email'    => $request->email,
@@ -51,7 +51,6 @@ class UsuarioController extends Controller
                 'rol'      => $request->rol,
             ]);
 
-            // 2. Si el rol es DUEÑO, registramos sus invernaderos y sectores en sector_caracteristica de forma segura
             if ($request->rol === 'dueno' && $request->has('invernaderos_dueno')) {
                 foreach ($request->invernaderos_dueno as $inv) {
                     $nombreInvernadero = trim($inv['nombre'] ?? '');
@@ -84,7 +83,6 @@ class UsuarioController extends Controller
                 }
             }
 
-            // 3. Si el rol es OPERADOR, guardamos las selecciones múltiples en operador_sectores
             if ($request->rol === 'operador' && $request->has('seleccion_sectores')) {
                 foreach ($request->seleccion_sectores as $item) {
                     $partes = explode('|', $item);
@@ -116,7 +114,7 @@ class UsuarioController extends Controller
             'name'     => ['required', 'string', 'max:255'],
             'email'    => ['required', 'string', 'email', 'max:255', 'unique:users,email,' . $id],
             'rol'      => ['required', 'string', 'in:dueno,operador,usuario_comercial,usuario_rechazo,admin_general,administrador,operador,usuario_comercial'],
-            'sectores' => ['nullable', 'string', new SectorUnico($id)], 
+            'sectores' => ['nullable', 'string', new SectorUnico($id)],
         ]);
 
         $usuario->update([
@@ -148,13 +146,13 @@ class UsuarioController extends Controller
     }
 
     // Eliminar un usuario permanentemente
-   public function destroy($id): RedirectResponse
+    public function destroy(Request $request, $id): RedirectResponse
     {
         $user = User::findOrFail($id);
 
         // 1. Verificación de permisos de administrador
         $rolAdmin = auth()->user()->rol;
-        if (!str_contains($rolAdmin, 'admin') && !str_contains($rolAdmin, 'administrador')) {
+        if (!str_contains((string) $rolAdmin, 'admin') && !str_contains((string) $rolAdmin, 'administrador')) {
             abort(403, 'No tienes permisos de administrador para realizar esta acción.');
         }
 
@@ -163,23 +161,69 @@ class UsuarioController extends Controller
             return back()->with('error', 'No puedes eliminar tu propia cuenta.');
         }
 
+        $esDueno = str_contains((string) $user->rol, 'dueno');
+        $modoBorrado = $request->input('modo_borrado', 'solo_usuario'); // 'solo_usuario' | 'todo'
+        $nombreEliminado = $user->name;
+
         DB::beginTransaction();
 
         try {
             DB::statement('SET FOREIGN_KEY_CHECKS=0;');
 
-            // Limpiar sectores relacionados
-            DB::table('sector_caracteristicas')->where('user_id', $user->id)->delete();
-            DB::table('operador_sectores')->where('user_id', $user->id)->orWhere('dueno_id', $user->id)->delete();
+            if ($esDueno) {
+                // 1. Operadores vinculados a este dueño
+                $idsOperadores = DB::table('operador_sectores')
+                    ->where('dueno_id', $user->id)
+                    ->pluck('user_id')
+                    ->unique()
+                    ->values();
 
-            // Eliminar al usuario
-            $nombreEliminado = $user->name;
+                // 2. Borrar asignaciones de este dueño
+                DB::table('operador_sectores')->where('dueno_id', $user->id)->delete();
+
+                // 3. Borrar en automático cuentas de operadores que ya no tengan otros dueños asignados
+                foreach ($idsOperadores as $opId) {
+                    $tieneOtrasAsignaciones = DB::table('operador_sectores')
+                        ->where('user_id', $opId)
+                        ->exists();
+
+                    if (!$tieneOtrasAsignaciones && (int) $opId !== auth()->id()) {
+                        User::where('id', $opId)->delete();
+                    }
+                }
+
+                // 4. Borrar sectores del dueño
+                DB::table('sector_caracteristicas')->where('user_id', $user->id)->delete();
+
+                // 5. Si eligió borrar todo, eliminar registros de monitoreo y suelo del dueño
+                if ($modoBorrado === 'todo') {
+                    $sueloIds = SueloMonitoreo::where('user_id', $user->id)->pluck('id');
+                    if ($sueloIds->isNotEmpty()) {
+                        SueloAnalisisRapido::whereIn('suelo_monitoreo_id', $sueloIds)->delete();
+                    }
+
+                    SueloMonitoreo::where('user_id', $user->id)->delete();
+                    MonitoreoClimaRiego::where('user_id', $user->id)->delete();
+                }
+            } else {
+                // Solo es operador (u otro rol): borrar únicamente al operador y sus asignaciones
+                DB::table('operador_sectores')->where('user_id', $user->id)->delete();
+                DB::table('sector_caracteristicas')->where('user_id', $user->id)->delete();
+            }
+
+            // 6. Eliminar al usuario seleccionado
             $user->delete();
 
             DB::statement('SET FOREIGN_KEY_CHECKS=1;');
             DB::commit();
 
-            return redirect()->route('usuarios.index')->with('success', "El usuario {$nombreEliminado} fue eliminado correctamente.");
+            $mensajeExito = $esDueno
+                ? ($modoBorrado === 'todo'
+                    ? "El dueño {$nombreEliminado}, sus operadores y todos sus registros fueron eliminados."
+                    : "El dueño {$nombreEliminado} y sus operadores fueron eliminados (registros conservados).")
+                : "El usuario {$nombreEliminado} fue eliminado correctamente.";
+
+            return redirect()->route('usuarios.index')->with('success', $mensajeExito);
         } catch (\Exception $e) {
             DB::rollBack();
             DB::statement('SET FOREIGN_KEY_CHECKS=1;');

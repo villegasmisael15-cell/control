@@ -176,12 +176,22 @@
 
             sectoresPorDueno[duenoId].forEach(item => {
                 const valorUnico = item.invernadero + '|' + item.sector;
+                const tipoRaw = (item.tipo || 'hidroponia').toLowerCase();
+                const esSuelo = tipoRaw === 'suelo';
+                const etiquetaTipo = esSuelo ? 'Suelo' : 'Hidroponía';
+                const badgeClass = esSuelo
+                    ? 'bg-amber-100 text-amber-800 border-amber-200'
+                    : 'bg-emerald-100 text-emerald-800 border-emerald-200';
                 
                 const div = document.createElement('label');
-                div.className = 'flex items-center gap-2 p-1.5 hover:bg-gray-50 rounded cursor-pointer text-sm text-gray-700';
+                div.className = 'flex items-center justify-between gap-2 p-1.5 hover:bg-gray-50 rounded cursor-pointer text-sm text-gray-700';
                 div.innerHTML = `
-                    <input type="checkbox" name="seleccion_sectores[]" value="${valorUnico}" class="rounded border-gray-300 text-indigo-600 shadow-sm focus:ring-indigo-500">
-                    <span class="font-medium"><i class="fa-solid fa-house-chimney text-emerald-600 mr-1"></i> ${item.invernadero}</span> — <span>${item.sector}</span>
+                    <span class="flex items-center gap-2 min-w-0">
+                        <input type="checkbox" name="seleccion_sectores[]" value="${valorUnico}" class="rounded border-gray-300 text-indigo-600 shadow-sm focus:ring-indigo-500 shrink-0">
+                        <span class="font-medium truncate"><i class="fa-solid fa-house-chimney text-emerald-600 mr-1"></i> ${item.invernadero}</span>
+                        <span class="truncate">— ${item.sector}</span>
+                    </span>
+                    <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full border shrink-0 ${badgeClass}">${etiquetaTipo}</span>
                 `;
                 contenedor.appendChild(div);
             });

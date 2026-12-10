@@ -15,7 +15,7 @@ class RecepcionController extends Controller
     /**
      * Muestra la pantalla principal con las tablas filtradas por semana y restricciones de dueño.
      */
-  public function index(Request $request)
+    public function index(Request $request)
     {
         $semanaInput = $request->filled('semana') ? $request->semana : date('Y-\WW');
         $partes = explode('-W', $semanaInput);
@@ -41,6 +41,7 @@ class RecepcionController extends Controller
                     return [
                         'invernadero' => $s->invernadero,
                         'sector' => $s->sector,
+                        'tipo' => $s->tipo ?? 'hidroponia',
                     ];
                 })->values()->toArray(),
             ];
@@ -111,10 +112,11 @@ class RecepcionController extends Controller
             'semanaActual'               => $semanaFiltrar
         ]);
     }
+
     /**
      * Almacena o consolida una recepción nacional.
      */
-   public function storeNacional(Request $request): RedirectResponse
+    public function storeNacional(Request $request): RedirectResponse
     {
         // 1. SI ES UN RECHAZO OPERATIVO (CAPTURA INDIVIDUAL PREVIA INTACTA)
         if ($request->input('es_rechazo_operativo') == "1") {
@@ -325,6 +327,7 @@ class RecepcionController extends Controller
 
         return redirect()->route('recepcion.index')->with('status', 'Embarque(s) de exportación registrado(s) con éxito.');
     }
+
     /**
      * Almacena las cajas vacías devueltas.
      */

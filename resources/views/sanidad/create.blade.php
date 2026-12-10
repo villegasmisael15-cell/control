@@ -62,14 +62,14 @@
                         <input type="date" name="fecha" value="{{ date('Y-m-d') }}" required class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-emerald-500 bg-white">
                     </div>
 
-                    @if(auth()->user()->rol === 'dueño' || auth()->user()->rol === 'dueno' || auth()->user()->rol === 'administrador')
-                    <!-- Si es Dueño o Admin, puede filtrar/ver los operadores de sus sectores -->
+                    @if(auth()->user()->rol === 'dueño' || auth()->user()->rol === 'dueno' || auth()->user()->rol === 'administrador' || auth()->user()->rol === 'admin_general')
+                    <!-- Solo usuarios con rol dueño -->
                     <div>
-                        <label class="block text-sm font-bold text-gray-700 uppercase mb-1">1. Operador Responsable:</label>
+                        <label class="block text-sm font-bold text-gray-700 uppercase mb-1">1. Dueño:</label>
                         <select name="operador_id" id="operador_id" class="border border-gray-300 rounded-lg w-full p-2 text-sm focus:outline-emerald-500 bg-white" required onchange="filtrarSectoresPorDueño()">
-                            <option value="">Seleccione el operador...</option>
-                            @foreach($operadores as $op)
-                            <option value="{{ $op->id }}" data-sectores='{!! json_encode($op->sectorCaracteristicas->map(fn($s) => ["invernadero" => $s->invernadero, "sector" => $s->sector])) !!}' {{ old('operador_id') == $op->id ? 'selected' : '' }}>{{ $op->name }}</option>
+                            <option value="">Seleccione el dueño...</option>
+                            @foreach($operadores->filter(fn($u) => trim((string) $u->rol) === 'dueno') as $dueno)
+                            <option value="{{ $dueno->id }}" data-sectores='{!! json_encode($dueno->sectorCaracteristicas->map(fn($s) => ["invernadero" => $s->invernadero, "sector" => $s->sector, "tipo" => $s->tipo ?? "hidroponia"])) !!}' {{ old('operador_id') == $dueno->id ? 'selected' : '' }}>{{ $dueno->name }}</option>
                             @endforeach
                         </select>
                         @error('operador_id')
@@ -77,24 +77,23 @@
                         @enderror
                     </div>
                     @else
-                    <!-- Si es operador, su ID se autodefine -->
                     <input type="hidden" name="operador_id" id="operador_id" value="{{ auth()->user()->id }}">
                     @endif
 
                     <div>
                         <label class="block text-sm font-bold text-gray-700 uppercase mb-1">
-                            @if(auth()->user()->rol === 'dueño' || auth()->user()->rol === 'dueno' || auth()->user()->rol === 'administrador')
-                            2. Invernadero y Sector:
+                            @if(auth()->user()->rol === 'dueño' || auth()->user()->rol === 'dueno' || auth()->user()->rol === 'administrador' || auth()->user()->rol === 'admin_general')
+2. Invernadero y Sector:
                             @else
-                            1. Invernadero y Sector Asignado:
+1. Invernadero y Sector Asignado:
                             @endif
                         </label>
                         <select name="sector" id="sector" class="border border-gray-300 rounded-lg w-full p-2 text-sm focus:outline-emerald-500 bg-white" required onchange="cambiarDatosPorSector()">
                             <option value="">-- Seleccione Invernadero y Sector --</option>
                             @if(auth()->user()->rol === 'operador')
-                                <!-- El operador carga directamente sus propios sectores elegidos/asignados -->
                                 @foreach(auth()->user()->sectorCaracteristicas ?? [] as $sec)
-                                <option value="{{ $sec->sector }}">{{ $sec->invernadero }} — {{ $sec->sector }}</option>
+                                @php $tipoLabel = strtolower($sec->tipo ?? 'hidroponia') === 'suelo' ? 'Suelo' : 'Hidroponía'; @endphp
+                                <option value="{{ $sec->sector }}">{{ $sec->invernadero }} — {{ $sec->sector }} ({{ $tipoLabel }})</option>
                                 @endforeach
                             @endif
                         </select>
@@ -109,7 +108,7 @@
                     <div class="border-b border-gray-200 pb-2">
                         <h3 class="font-bold text-base text-gray-700 flex items-center gap-1.5">
                             <i class="fa-solid fa-spray-can text-orange-500"></i>
-                            1. Sección: Manejo de Agroquímicos
+1. Sección: Manejo de Agroquímicos
                         </h3>
                     </div>
 
@@ -147,7 +146,7 @@
                     <div class="flex items-center justify-between border-b border-gray-200 pb-2">
                         <h3 class="font-bold text-base text-gray-700 flex items-center gap-1.5">
                             <i class="fa-solid fa-flask-vial text-emerald-600"></i>
-                            2. Sección: Manejo de Fertilizantes (Opcional)
+2. Sección: Manejo de Fertilizantes (Opcional)
                         </h3>
                         <button type="button" onclick="agregarNuevoTanque()" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-4 py-2 rounded-lg transition shadow-sm cursor-pointer">
                             <i class="fa-solid fa-folder-plus mr-1"></i> Agregar Tanque
@@ -232,7 +231,7 @@
             document.getElementById('hidden-trasplante').value = "";
 
             if (!cadenaSectoresRaw || cadenaSectoresRaw.trim() === '') {
-                selectSector.innerHTML = '<option value="">Este operador no tiene sectores asignados</option>';
+                selectSector.innerHTML = '<option value="">Este dueño no tiene sectores asignados</option>';
                 selectSector.disabled = true;
                 selectSector.classList.add('bg-gray-100');
                 return;
@@ -250,9 +249,10 @@
                 const listaPares = JSON.parse(cadenaSectoresRaw);
                 listaPares.forEach(item => {
                     if (item.sector) {
+                        const tipoLabel = (item.tipo || 'hidroponia').toLowerCase() === 'suelo' ? 'Suelo' : 'Hidroponía';
                         const opt = document.createElement('option');
                         opt.value = item.sector;
-                        opt.textContent = `${item.invernadero} — ${item.sector}`;
+                        opt.textContent = `${item.invernadero} — ${item.sector} (${tipoLabel})`;
                         selectSector.appendChild(opt);
                     }
                 });
@@ -269,19 +269,16 @@
             }
         }
 
-      function cambiarDatosPorSector() {
+        function cambiarDatosPorSector() {
             const selectSector = document.getElementById('sector');
             const sectorSeleccionado = selectSector.options[selectSector.selectedIndex].text.trim();
-            // O si prefieres buscar por el value puro: const sectorSeleccionado = selectSector.value.trim();
             
-            // Verificamos si existe en el mapa (probando tanto el nombre completo del option como el value)
             let data = null;
             if (mapaSectoresData.hasOwnProperty(selectSector.value.trim())) {
                 data = mapaSectoresData[selectSector.value.trim()];
             } else if (mapaSectoresData.hasOwnProperty(sectorSeleccionado)) {
                 data = mapaSectoresData[sectorSeleccionado];
             } else {
-                // Intento flexible buscando coincidencia parcial si el texto incluye el invernadero
                 const valorLimpio = selectSector.value.trim();
                 for (let clave in mapaSectoresData) {
                     if (clave.includes(valorLimpio) || valorLimpio.includes(clave)) {
@@ -309,6 +306,7 @@
                 document.getElementById('hidden-trasplante').value = data.fecha_trasplante || "";
             }
         }
+
         function agregarNuevoBloqueAgroquimico() {
             contadorAgroquimicos++;
             const raiz = document.getElementById('raiz-bloques-agroquimicos');

@@ -41,6 +41,32 @@
             border: 1px solid #e5e7eb;
         }
 
+        .badge-suelo {
+            display: inline-block;
+            background-color: #fef3c7;
+            color: #92400e;
+            border: 1px solid #fde68a;
+            font-size: 9px;
+            font-weight: bold;
+            padding: 1px 6px;
+            border-radius: 10px;
+            text-transform: uppercase;
+            margin-left: 4px;
+        }
+
+        .badge-hidroponia {
+            display: inline-block;
+            background-color: #cffafe;
+            color: #155e75;
+            border: 1px solid #a5f3fc;
+            font-size: 9px;
+            font-weight: bold;
+            padding: 1px 6px;
+            border-radius: 10px;
+            text-transform: uppercase;
+            margin-left: 4px;
+        }
+
         .seccion-titulo {
             font-size: 13px;
             font-weight: bold;
@@ -142,11 +168,13 @@
             ->where('sector', $reporte->recepcion_sector)
             ->first();
         $invPdf = $caracPdf ? $caracPdf->invernadero : 'General';
+        $tipoPdf = $caracPdf ? strtolower((string) ($caracPdf->tipo ?? 'hidroponia')) : null;
 
         $caracNacPdf = \App\Models\SectorCaracteristica::where('user_id', $reporte->nac_productor_id ?? $reporte->productor_id ?? $reporte->user_id)
             ->where('sector', $reporte->nac_sector)
             ->first();
         $invNacPdf = $caracNacPdf ? $caracNacPdf->invernadero : 'General';
+        $tipoNacPdf = $caracNacPdf ? strtolower((string) ($caracNacPdf->tipo ?? 'hidroponia')) : null;
     @endphp
 
     <div class="info-box">
@@ -158,7 +186,13 @@
                     {{ $reporte->fecha_exportacion ? date('W', strtotime($reporte->fecha_exportacion)) : date('W') }}<br>
                 </td>
                 <td style="width: 50%; padding: 0; border: none; text-align: right; vertical-align: top;">
-                    <strong>Invernadero / Sector:</strong> {{ $invPdf }} — {{ $reporte->recepcion_sector }}<br>
+                    <strong>Invernadero / Sector:</strong> {{ $invPdf }} — {{ $reporte->recepcion_sector }}
+                    @if($tipoPdf === 'suelo')
+                        <span class="badge-suelo">Suelo</span>
+                    @elseif($tipoPdf === 'hidroponia')
+                        <span class="badge-hidroponia">Hidroponía</span>
+                    @endif
+                    <br>
                     <strong>Fecha de Exportación:</strong> 
                     {{ $reporte->fecha_exportacion ? date('d/m/Y', strtotime($reporte->fecha_exportacion)) : date('d/m/Y') }}
                 </td>
@@ -237,6 +271,11 @@
     <div style="margin-bottom: 10px; font-size: 11px; background: #fafafa; padding: 8px; border: 1px solid #e5e7eb;">
         <strong>Dueño Nacional:</strong> {{ $reporte->nac_productor ?? 'N/A' }} |
         <strong>Invernadero / Sector Origen:</strong> {{ $invNacPdf }} — {{ $reporte->nac_sector ?? 'N/A' }}
+        @if($tipoNacPdf === 'suelo')
+            <span class="badge-suelo">Suelo</span>
+        @elseif($tipoNacPdf === 'hidroponia')
+            <span class="badge-hidroponia">Hidroponía</span>
+        @endif
     </div>
 
     <table>

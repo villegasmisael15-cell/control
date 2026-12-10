@@ -66,6 +66,7 @@
                     </thead>
                     <tbody class="divide-y divide-gray-200 text-gray-700 text-sm">
                         @foreach($usuarios as $user)
+                        @php $esDuenoFila = str_contains((string) $user->rol, 'dueno') ? '1' : '0'; @endphp
                         <tr class="hover:bg-gray-50 transition duration-150">
                             <td class="py-4 px-6 font-medium text-gray-900">{{ $user->name }}</td>
                             <td class="py-4 px-6 text-gray-600">{{ $user->email }}</td>
@@ -106,14 +107,14 @@
 
                             <td class="py-4 px-6 text-center">
                                 @if(auth()->id() !== $user->id)
-                                <button type="button" onclick="abrirModalModalDirecto({{ $user->id }}, '{{ addslashes($user->name) }}')" class="text-red-500 hover:text-red-700 bg-red-50 hover:bg-red-100 p-2 rounded-lg transition cursor-pointer" title="Eliminar Usuario">
+                                <button type="button" onclick="abrirModalModalDirecto({{ $user->id }}, '{{ addslashes($user->name) }}', '{{ $esDuenoFila }}')" class="text-red-500 hover:text-red-700 bg-red-50 hover:bg-red-100 p-2 rounded-lg transition cursor-pointer" title="Eliminar Usuario">
                                     <i class="fa-solid fa-trash-can text-sm"></i>
                                 </button>
 
-                                <!-- Formulario invisible específico para este usuario -->
                                 <form id="form-delete-user-{{ $user->id }}" action="{{ url('/usuarios/' . $user->id) }}" method="POST" class="hidden">
                                     @csrf
                                     @method('DELETE')
+                                    <input type="hidden" name="modo_borrado" id="modo-borrado-{{ $user->id }}" value="solo_usuario">
                                 </form>
                                 @else
                                 <span class="text-xs text-gray-400">-</span>
@@ -130,15 +131,34 @@
     <!-- MODAL ELEGANTE DE CONFIRMACIÓN -->
     <div id="modalConfirmarEliminar" class="fixed inset-0 bg-gray-900/60 backdrop-blur-xs hidden items-center justify-center z-50 p-4">
         <div id="modalContenidoEliminar" class="bg-white rounded-2xl shadow-2xl border border-gray-100 w-full max-w-md p-6 flex flex-col items-center text-center">
-            
+
             <div class="w-14 h-14 bg-red-100 text-red-600 rounded-full flex items-center justify-center mb-4 text-2xl shadow-inner">
                 <i class="fa-solid fa-triangle-exclamation"></i>
             </div>
 
             <h3 class="text-lg font-bold text-gray-900">¿Eliminar usuario?</h3>
-            <p class="text-gray-500 text-sm mt-2">
-                ¿Estás seguro de que deseas eliminar permanentemente a <span id="nombreUsuarioModal" class="font-bold text-gray-800"></span>? Esta acción borrará sus accesos y sectores asignados.
+            <p id="textoDescripcionEliminar" class="text-gray-500 text-sm mt-2">
+                ¿Estás seguro de que deseas eliminar permanentemente a <span id="nombreUsuarioModal" class="font-bold text-gray-800"></span>?
             </p>
+
+            {{-- OPCIONES EXCLUSIVAS SI ES DUEÑO --}}
+            <div id="opcionesDuenoEliminar" class="hidden w-full mt-4 text-left space-y-2.5 bg-gray-50 p-3.5 rounded-xl border border-gray-200 text-xs">
+                <p class="font-bold text-gray-700 uppercase tracking-wider">El usuario es Dueño (sus operadores se borrarán en automático):</p>
+                <label class="flex items-start gap-2 cursor-pointer p-2 rounded-lg bg-white border border-gray-200 hover:border-red-300">
+                    <input type="radio" name="radio_modo_dueno" value="solo_usuario" checked class="mt-0.5 text-red-600">
+                    <span>
+                        <strong class="block text-gray-800">Solo borrar al dueño y sus operadores</strong>
+                        <span class="text-gray-500">Borra su usuario, sectores y operadores asignados, conservando registros históricos.</span>
+                    </span>
+                </label>
+                <label class="flex items-start gap-2 cursor-pointer p-2 rounded-lg bg-white border border-gray-200 hover:border-red-300">
+                    <input type="radio" name="radio_modo_dueno" value="todo" class="mt-0.5 text-red-600">
+                    <span>
+                        <strong class="block text-red-800">Borrar todo con sus registros</strong>
+                        <span class="text-gray-500">Borra al dueño, sus operadores y todos sus registros de monitoreo y suelo.</span>
+                    </span>
+                </label>
+            </div>
 
             <div class="flex items-center justify-center gap-3 w-full mt-6">
                 <button type="button" onclick="cerrarModalModalDirecto()" class="w-1/2 py-2.5 px-4 border border-gray-300 text-gray-700 text-sm font-semibold rounded-xl hover:bg-gray-50 transition cursor-pointer">
@@ -157,10 +177,24 @@
 
     <script>
         let idParaEliminar = null;
+        let esDuenoActual = false;
 
-        function abrirModalModalDirecto(id, nombre) {
+        function abrirModalModalDirecto(id, nombre, esDuenoFlag) {
             idParaEliminar = id;
+            esDuenoActual = (esDuenoFlag === '1');
             document.getElementById('nombreUsuarioModal').textContent = nombre;
+
+            const bloqueDueno = document.getElementById('opcionesDuenoEliminar');
+            const desc = document.getElementById('textoDescripcionEliminar');
+
+            if (esDuenoActual) {
+                bloqueDueno.classList.remove('hidden');
+                document.querySelector('input[name="radio_modo_dueno"][value="solo_usuario"]').checked = true;
+                desc.innerHTML = '¿Estás seguro de que deseas eliminar a <span class="font-bold text-gray-800">' + nombre + '</span>? Elige cómo proceder:';
+            } else {
+                bloqueDueno.classList.add('hidden');
+                desc.innerHTML = '¿Estás seguro de que deseas eliminar permanentemente a <span class="font-bold text-gray-800">' + nombre + '</span>? Esta acción borrará únicamente este usuario y sus asignaciones.';
+            }
 
             const modal = document.getElementById('modalConfirmarEliminar');
             modal.classList.remove('hidden');
@@ -172,12 +206,21 @@
             modal.classList.remove('flex');
             modal.classList.add('hidden');
             idParaEliminar = null;
+            esDuenoActual = false;
         }
 
         function ejecutarEliminacion() {
             if (idParaEliminar) {
                 const formulario = document.getElementById('form-delete-user-' + idParaEliminar);
-                if (formulario) {
+                const inputModo = document.getElementById('modo-borrado-' + idParaEliminar);
+
+                if (formulario && inputModo) {
+                    if (esDuenoActual) {
+                        const seleccionado = document.querySelector('input[name="radio_modo_dueno"]:checked');
+                        inputModo.value = seleccionado ? seleccionado.value : 'solo_usuario';
+                    } else {
+                        inputModo.value = 'solo_usuario';
+                    }
                     formulario.submit();
                 } else {
                     alert('Error al localizar el formulario del usuario.');

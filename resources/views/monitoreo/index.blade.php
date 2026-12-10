@@ -87,7 +87,7 @@
                 </div>
 
                 {{-- 🔍 BUSCADOR POR SECTOR O TRABAJADOR (Visible para Administradores y Dueños) --}}
-                @if(in_array(auth()->user()->rol, ['administrador', 'admin_general', 'dueno']))
+                 @can('es-administrador')
                 <div class="col-span-1 md:col-span-7 flex gap-2 items-end">
                     <div class="w-full">
                         <label for="buscar_termino" class="block text-xs font-bold text-gray-600 uppercase mb-1.5 tracking-wider">Buscar por Sector u Operador:</label>

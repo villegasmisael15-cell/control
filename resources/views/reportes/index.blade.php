@@ -136,13 +136,21 @@
                         ->where('sector', $reporte->recepcion_sector)
                         ->first();
                     $invRepM = $caracRepM ? $caracRepM->invernadero : 'General';
+                    $tipoRepM = $caracRepM ? strtolower((string) ($caracRepM->tipo ?? 'hidroponia')) : null;
                 @endphp
                 <div class="bg-white rounded-xl p-4 border border-gray-200 space-y-3 shadow-xs">
                     <div class="flex justify-between items-start border-b border-gray-100 pb-2">
                         <div>
-                            <span class="text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-md">
-                                {{ $invRepM }} — {{ $reporte->recepcion_sector }}
-                            </span>
+                            <div class="flex flex-wrap items-center gap-1.5">
+                                <span class="text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-md">
+                                    {{ $invRepM }} — {{ $reporte->recepcion_sector }}
+                                </span>
+                                @if($tipoRepM === 'suelo')
+                                <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200 uppercase">Suelo</span>
+                                @elseif($tipoRepM === 'hidroponia')
+                                <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-cyan-100 text-cyan-800 border border-cyan-200 uppercase">Hidroponía</span>
+                                @endif
+                            </div>
                             <h2 class="text-sm font-bold text-gray-900 mt-2">
                                 <i class="fa-solid fa-user text-gray-400 mr-1 text-xs"></i>
                                 {{ $reporte->operador_name ?? auth()->user()->name }}
@@ -260,13 +268,21 @@
                                     ->where('sector', $reporte->recepcion_sector)
                                     ->first();
                                 $invRepD = $caracRepD ? $caracRepD->invernadero : 'General';
+                                $tipoRepD = $caracRepD ? strtolower((string) ($caracRepD->tipo ?? 'hidroponia')) : null;
                             @endphp
                             <tr class="hover:bg-gray-50/70 transition">
                                 <td class="px-6 py-4 font-medium text-gray-900">{{ $reporte->operador_name ?? auth()->user()->name }}</td>
                                 <td class="px-6 py-4 font-semibold text-gray-600">
-                                    <span class="bg-emerald-50 text-emerald-800 text-xs px-2.5 py-1 rounded-md font-semibold border border-emerald-200">
-                                        {{ $invRepD }} — {{ $reporte->recepcion_sector }}
-                                    </span>
+                                    <div class="inline-flex items-center gap-1.5">
+                                        <span class="bg-emerald-50 text-emerald-800 text-xs px-2.5 py-1 rounded-md font-semibold border border-emerald-200">
+                                            {{ $invRepD }} — {{ $reporte->recepcion_sector }}
+                                        </span>
+                                        @if($tipoRepD === 'suelo')
+                                        <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200 uppercase">Suelo</span>
+                                        @elseif($tipoRepD === 'hidroponia')
+                                        <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-cyan-100 text-cyan-800 border border-cyan-200 uppercase">Hidroponía</span>
+                                        @endif
+                                    </div>
                                 </td>
                                 <td class="px-6 py-4 bg-gray-100/30 text-blue-600 font-medium">{{ $reporte->total_kg }}</td>
                                 <td class="px-6 py-4 bg-gray-100/30 text-red-600 font-medium">{{ $reporte->rechazados_kg !== null ? number_format($reporte->rechazados_kg, 2) : '0.00' }}</td>

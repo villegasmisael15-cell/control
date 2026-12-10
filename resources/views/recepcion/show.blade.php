@@ -57,10 +57,18 @@
                         ->where('sector', $registro->sector_registro)
                         ->first();
                         $invRep = $caracRep ? $caracRep->invernadero : 'General';
+                        $tipoRep = $caracRep ? strtolower((string) ($caracRep->tipo ?? 'hidroponia')) : null;
                         @endphp
-                        <span class="inline-block mt-0.5 bg-emerald-50 text-emerald-800 text-xs px-2.5 py-1 rounded-md font-semibold border border-emerald-200">
-                            {{ $invRep }} — {{ $registro->sector_registro ?? 'No especificado' }}
-                        </span>
+                        <div class="inline-flex flex-wrap items-center gap-1.5 mt-0.5">
+                            <span class="inline-block bg-emerald-50 text-emerald-800 text-xs px-2.5 py-1 rounded-md font-semibold border border-emerald-200">
+                                {{ $invRep }} — {{ $registro->sector_registro ?? 'No especificado' }}
+                            </span>
+                            @if($tipoRep === 'suelo')
+                            <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200 uppercase">Suelo</span>
+                            @elseif($tipoRep === 'hidroponia')
+                            <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-cyan-100 text-cyan-800 border border-cyan-200 uppercase">Hidroponía</span>
+                            @endif
+                        </div>
                     </div>
                     <div>
                         <span class="text-gray-400 block text-xs font-semibold uppercase">{{ $tipo === 'exportacion' ? 'Fecha de Envío' : 'Fecha de Recepción' }}</span>

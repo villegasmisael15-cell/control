@@ -61,6 +61,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('/monitoreo/guardar', [MonitoreoClimaRiegoController::class, 'store'])->name('monitoreo.store');
     Route::post('/actualizar-fcm-token', [AuthenticatedSessionController::class, 'guardarTokenFcm'])->middleware('auth');
     Route::get('/sectores/crear', function () { return view('sectores.crear'); })->name('sectores.crear');
+    Route::get('/suelo/{id}/editar', [SueloMonitoreoController::class, 'edit'])->name('suelo.edit');
+    Route::put('/suelo/{id}', [SueloMonitoreoController::class, 'update'])->name('suelo.update');
 
     // AQUI ES DONDE PEGAS LA NUEVA RUTA POST
     Route::post('/sectores/crear', function (\Illuminate\Http\Request $request) {

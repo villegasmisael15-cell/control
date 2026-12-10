@@ -47,9 +47,10 @@
             </div>
         </div>
     </nav>
+
     <main class="max-w-[95%] mx-auto px-4 py-8 w-full flex-grow">
 
-        <div class="flex flex-col  md:flex-row md:items-center md:justify-between mb-8 gap-4">
+        <div class="flex flex-col md:flex-row md:items-center md:justify-between mb-8 gap-4">
             <div>
                 <h1 class="text-2xl font-bold text-gray-800 flex items-center gap-2">
                     <i class="fa-solid fa-mound text-emerald-600"></i>
@@ -88,7 +89,7 @@
                                 id="semana_picker"
                                 placeholder="Seleccione un día..."
                                 readonly
-                                class="w-full bg-gray-50 border border-gray-300 text-gray-700 text-sm rounded-lg focus:outline-emerald-500 p-2 pl-9 cursor-pointer shadow-sm">
+                                class="w-full bg-gray-50 border border-gray-300 text-gray-700 text-sm rounded-lg focus:ring-emerald-500 focus:border-emerald-500 p-2 pl-9 cursor-pointer shadow-sm outline-none">
                             <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400 text-xs">
                                 <i class="fa-solid fa-calendar-days"></i>
                             </div>
@@ -100,9 +101,9 @@
                 @can('es-administrador')
                 <div class="col-span-1 md:col-span-7 flex gap-2 items-end">
                     <div class="w-full">
-                        <label class="block text-xs font-bold text-gray-600 uppercase mb-1.5 tracking-wider">Buscar por Sector u Operador:</label>
+                        <label for="buscar_termino" class="block text-xs font-bold text-gray-600 uppercase mb-1.5 tracking-wider">Buscar por Sector u Operador:</label>
                         <div class="relative">
-                            <input type="text" name="buscar_termino" id="buscar_termino" value="{{ request('buscar_termino') }}" placeholder="Ej: Sector 1 o Nombre del trabajador..." class="w-full bg-gray-50 border border-gray-300 text-gray-700 text-sm rounded-lg p-2 pr-8">
+                            <input type="text" name="buscar_termino" id="buscar_termino" value="{{ request('buscar_termino') }}" placeholder="Ej: Sector 1 o Nombre del trabajador..." class="w-full bg-gray-50 border border-gray-300 text-gray-700 text-sm rounded-lg focus:ring-emerald-500 focus:border-emerald-500 p-2 pr-8">
                             @if(request('buscar_termino'))
                             <button type="button" onclick="document.getElementById('buscar_termino').value=''; this.form.submit();" class="absolute right-2.5 top-2.5 text-gray-400 hover:text-gray-600 text-xs">
                                 <i class="fa-solid fa-xmark"></i>
@@ -128,7 +129,7 @@
         </div>
 
         <div class="bg-white rounded-xl shadow-md overflow-hidden border border-gray-200">
-            <div class="p-5 border-b border-gray-100 bg-gray-50">
+            <div class="p-5 border-b border-gray-100 bg-gray-50 flex justify-between items-center">
                 <span class="font-semibold text-gray-700 text-sm">Resumen de Evaluaciones en Suelo</span>
             </div>
 
@@ -137,8 +138,8 @@
                     <thead>
                         <tr class="bg-gray-100 border-b border-gray-200 text-gray-700 uppercase tracking-wider text-[11px] font-bold">
                             <th class="py-3 px-4">Fecha</th>
-                            <th class="py-3 px-4">Invernadero / Sector</th>
-                            <th class="py-3 px-4">Dueño del Sector</th>
+                            <th class="py-3 px-4">Dueño</th>
+                            <th class="py-3 px-4">Sector</th>
                             <th class="py-3 px-4">DPV Clima</th>
                             <th class="py-3 px-4 bg-blue-50/50">Tensiómetro / Estado</th>
                             <th class="py-3 px-4 bg-orange-50/50">Radiación (Lux)</th>
@@ -150,10 +151,8 @@
                     <tbody class="divide-y divide-gray-200 text-gray-700 text-sm">
                         @forelse($monitoreos as $row)
                         @php
-                            $caracSueloIdx = \App\Models\SectorCaracteristica::where('sector', $row->sector)
-                                ->first();
-                            $invSueloIdx = $caracSueloIdx ? $caracSueloIdx->invernadero : 'General';
-                            
+                            $invSueloIdx = $row->invernadero;
+
                             // Si no hay valor de radiación, no se asigna clase de color
                             $colorRadiacion = '';
                             if (!is_null($row->radiacion_lectura) && $row->radiacion_lectura !== '') {
@@ -164,17 +163,23 @@
                             <td class="py-3.5 px-4 font-medium">
                                 {{ \Carbon\Carbon::parse($row->fecha)->format('d/m/Y') }}
                             </td>
-                            <td class="py-3.5 px-4">
-                                <span class="bg-emerald-50 text-emerald-800 text-xs px-2.5 py-1 rounded-md font-semibold border border-emerald-200">
-                                    {{ $invSueloIdx }} — {{ $row->sector }}
-                                </span>
-                            </td>
+
                             <td class="py-3.5 px-4">
                                 <span class="text-xs text-gray-600 font-medium flex items-center gap-1">
                                     <i class="fa-solid fa-user-tie text-emerald-600 text-[10px]"></i>
-                                    {{ $row->dueno_sector }}
+                                    {{ $row->dueno_sector ?? 'Sin operador asignado' }}
                                 </span>
                             </td>
+
+                            <td class="py-3.5 px-4">
+                                <span class="bg-gray-100 text-gray-800 text-xs px-2.5 py-1 rounded-md font-semibold flex flex-col gap-0.5 max-w-max">
+                                    @if(!empty($invSueloIdx))
+                                    <span class="text-[10px] text-emerald-700 font-bold uppercase tracking-wide"><i class="fa-solid fa-house-chimney mr-1"></i>{{ $invSueloIdx }}</span>
+                                    @endif
+                                    <span><i class="fa-solid fa-seedling mr-1 text-gray-400"></i>{{ $row->sector }}</span>
+                                </span>
+                            </td>
+
                             <td class="py-3.5 px-4 font-mono text-xs font-semibold">{{ $row->dpv ?? '—' }}</td>
 
                             <td class="py-3.5 px-4 bg-blue-50/20">
@@ -225,14 +230,15 @@
                                 </span>
                             </td>
 
-                            <td class="py-3.5 px-4 text-center whitespace-nowrap">
-                                <div class="flex items-center justify-center gap-2">
+                            <!-- 🛠️ BOTONES DE ACCIÓN -->
+                            <td class="py-3.5 px-4 text-center">
+                                <div class="inline-flex items-center justify-center gap-2">
                                     <button type="button"
                                         onclick="mostrarDetalleSuelo(this)"
                                         data-fecha="{{ \Carbon\Carbon::parse($row->fecha)->format('d/m/Y') }}"
                                         data-sector="{{ $row->sector }}"
-                                        data-invernadero="{{ $invSueloIdx }}"
-                                        data-operador="{{ $row->dueno_sector }}"
+                                        data-invernadero="{{ $invSueloIdx ?? 'General' }}"
+                                        data-operador="{{ $row->dueno_sector ?? 'Sin operador asignado' }}"
                                         data-temperatura="{{ $row->temperatura ?? '—' }}"
                                         data-humedad="{{ $row->humedad ?? '—' }}"
                                         data-dpv="{{ $row->dpv ?? '—' }}"
@@ -256,16 +262,22 @@
                                         data-l_zn="{{ $row->lab_zn ?? '' }}" data-l_mn="{{ $row->lab_mn ?? '' }}"
                                         data-l_cu="{{ $row->lab_cu ?? '' }}" data-l_b="{{ $row->lab_b ?? '' }}"
                                         data-l_s="{{ $row->lab_s ?? '' }}" data-l_nno3="{{ $row->lab_n_no3 ?? '' }}"
-                                        class="bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold px-3 py-1.5 rounded-md transition shadow flex items-center gap-1 cursor-pointer">
-                                        <i class="fa-solid fa-eye"></i> Ver Detalle
+                                        class="bg-emerald-50 hover:bg-emerald-100 text-emerald-700 p-2 rounded-lg transition shadow-2xs border border-emerald-200 cursor-pointer" title="Ver Detalle completo">
+                                        <i class="fa-solid fa-magnifying-glass-chart text-sm"></i>
                                     </button>
+
+                                    <a href="{{ route('suelo.edit', $row->id) }}"
+                                        class="bg-amber-50 hover:bg-amber-100 text-amber-700 p-2 rounded-lg transition shadow-2xs border border-amber-200 cursor-pointer"
+                                        title="Editar registro">
+                                        <i class="fa-solid fa-pen-to-square text-sm"></i>
+                                    </a>
 
                                     @if(auth()->user()->rol === 'administrador')
                                     <form action="{{ route('suelo.destroy', $row->id) }}" method="POST" id="form-delete-suelo-{{ $row->id }}" class="inline">
                                         @csrf
                                         @method('DELETE')
-                                        <button type="button" onclick="mostrarModalGenerico('form-delete-suelo-{{ $row->id }}')" class="bg-red-600 hover:bg-red-700 text-white text-xs font-bold px-3 py-1.5 rounded-md transition shadow flex items-center gap-1 cursor-pointer">
-                                            <i class="fa-solid fa-trash-can"></i> Eliminar
+                                        <button type="button" onclick="mostrarModalGenerico('form-delete-suelo-{{ $row->id }}')" class="bg-red-50 hover:bg-red-100 text-red-700 p-2 rounded-lg transition shadow-2xs border border-red-200 cursor-pointer" title="Eliminar">
+                                            <i class="fa-solid fa-trash text-sm"></i>
                                         </button>
                                     </form>
                                     @endif
@@ -287,141 +299,140 @@
     </main>
 
     {{-- MODAL INTERACTIVO DE DETALLES SIN SCROLL ANIDADO --}}
-<div id="modal_detalle_suelo" class="fixed inset-0 bg-gray-900/80 backdrop-blur-sm hidden z-50 overflow-y-auto p-4 sm:p-6 animate-fade-in">
-    <div class="min-h-full flex items-center justify-center py-4">
-        <div class="bg-white rounded-2xl shadow-2xl border border-gray-200 w-full max-w-4xl flex flex-col overflow-hidden my-auto">
-            
-            <div class="bg-emerald-600 text-white px-6 py-4 flex justify-between items-center shrink-0 sticky top-0 z-20">
-                <h3 class="text-base font-bold uppercase tracking-wider flex items-center gap-2">
-                    <i class="fa-solid fa-file-invoice text-xl"></i> Reporte Detallado de Inspección de Suelo
-                </h3>
-                <button type="button" onclick="cerrarModalDetalle()" class="text-white/80 hover:text-white text-2xl font-bold cursor-pointer outline-none">&times;</button>
-            </div>
+    <div id="modal_detalle_suelo" class="fixed inset-0 bg-gray-900/80 backdrop-blur-sm hidden z-50 overflow-y-auto p-4 sm:p-6 animate-fade-in">
+        <div class="min-h-full flex items-center justify-center py-4">
+            <div class="bg-white rounded-2xl shadow-2xl border border-gray-200 w-full max-w-4xl flex flex-col overflow-hidden my-auto">
 
-            <!-- Contenido sin scroll interno conflictivo -->
-            <div class="p-6 space-y-6 text-xs bg-white">
-                <div class="grid grid-cols-2 md:grid-cols-4 gap-4 bg-gray-50 p-4 rounded-xl border border-gray-200">
-                    <div><span class="text-gray-400 block uppercase font-bold">Fecha</span><span id="md_fecha" class="font-bold text-gray-800 text-sm"></span></div>
-                    <div><span class="text-gray-400 block uppercase font-bold">Invernadero / Sector</span><span id="md_sector" class="font-bold text-gray-800 text-sm"></span></div>
-                    <div><span class="text-gray-400 block uppercase font-bold">Dueño del Sector</span><span id="md_operador" class="font-bold text-gray-800 text-sm"></span></div>
-                    <div><span class="text-gray-400 block uppercase font-bold">Estatus General</span><span id="md_estatus_clima" class="font-black"></span></div>
+                <div class="bg-emerald-600 text-white px-6 py-4 flex justify-between items-center shrink-0 sticky top-0 z-20">
+                    <h3 class="text-base font-bold uppercase tracking-wider flex items-center gap-2">
+                        <i class="fa-solid fa-file-invoice text-xl"></i> Reporte Detallado de Inspección de Suelo
+                    </h3>
+                    <button type="button" onclick="cerrarModalDetalle()" class="text-white/80 hover:text-white text-2xl font-bold cursor-pointer outline-none">&times;</button>
                 </div>
 
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div class="border border-gray-200 rounded-xl overflow-hidden">
-                        <div class="bg-gray-100 p-2 font-bold text-gray-700 border-b border-gray-200">Condiciones Ambientales</div>
-                        <table class="w-full text-left font-medium divide-y divide-gray-100">
-                            <tr class="divide-x divide-gray-100">
-                                <td class="p-2 text-gray-500">Temperatura</td>
-                                <td id="md_temp" class="p-2 font-bold text-gray-800"></td>
-                            </tr>
-                            <tr class="divide-x divide-gray-100">
-                                <td class="p-2 text-gray-500">Humedad Clima</td>
-                                <td id="md_hum" class="p-2 font-bold text-gray-800"></td>
-                            </tr>
-                            <tr class="divide-x divide-gray-100">
-                                <td class="p-2 text-gray-500">DPV Calculado</td>
-                                <td id="md_dpv" class="p-2 font-mono font-bold text-gray-800"></td>
-                            </tr>
-                            <tr class="divide-x divide-gray-100">
-                                <td class="p-2 text-gray-500">Radiación Registrada</td>
-                                <td class="p-2 font-bold text-gray-800">
-                                    <span id="md_radiacion_num"></span> <span id="md_radiacion_semaforo" class="text-[10px] ml-1"></span>
-                                </td>
-                            </tr>
-                            <tr class="divide-x divide-gray-100">
-                                <td class="p-2 text-gray-500">Acción Radiación</td>
-                                <td id="md_radiacion_accion" class="p-2 text-gray-600"></td>
-                            </tr>
-                        </table>
+                <!-- Contenido sin scroll interno conflictivo -->
+                <div class="p-6 space-y-6 text-xs bg-white">
+                    <div class="grid grid-cols-2 md:grid-cols-4 gap-4 bg-gray-50 p-4 rounded-xl border border-gray-200">
+                        <div><span class="text-gray-400 block uppercase font-bold">Fecha</span><span id="md_fecha" class="font-bold text-gray-800 text-sm"></span></div>
+                        <div><span class="text-gray-400 block uppercase font-bold">Invernadero / Sector</span><span id="md_sector" class="font-bold text-gray-800 text-sm"></span></div>
+                        <div><span class="text-gray-400 block uppercase font-bold">Dueño</span><span id="md_operador" class="font-bold text-gray-800 text-sm"></span></div>
+                        <div><span class="text-gray-400 block uppercase font-bold">Estatus General</span><span id="md_estatus_clima" class="font-black"></span></div>
                     </div>
 
-                    <div class="border border-gray-200 rounded-xl overflow-hidden">
-                        <div class="bg-gray-100 p-2 font-bold text-gray-700 border-b border-gray-200">Física y Química Base</div>
-                        <table class="w-full text-left font-medium divide-y divide-gray-100">
-                            <tr class="divide-x divide-gray-100">
-                                <td class="p-2 text-gray-500">Tensiómetro</td>
-                                <td id="md_tensiometro" class="p-2 font-bold text-gray-800"></td>
-                            </tr>
-                            <tr class="divide-x divide-gray-100">
-                                <td class="p-2 text-gray-500">Estatus del Suelo</td>
-                                <td id="md_tensiometro_estatus" class="p-2 font-bold text-gray-800"></td>
-                            </tr>
-                            <tr class="divide-x divide-gray-100">
-                                <td class="p-2 text-gray-500">Conductividad (CE)</td>
-                                <td id="md_ce" class="p-2 font-bold text-gray-800"></td>
-                            </tr>
-                            <tr class="divide-x divide-gray-100">
-                                <td class="p-2 text-gray-500">Potencial pH</td>
-                                <td id="md_ph" class="p-2 font-bold text-gray-800"></td>
-                            </tr>
-                            <tr class="divide-x divide-gray-100">
-                                <td class="p-2 text-gray-500">Acción Alerta CE</td>
-                                <td id="md_alerta_ce" class="p-2 font-bold text-red-700"></td>
-                            </tr>
-                        </table>
-                    </div>
-                </div>
-
-                {{-- APARTADO DE ABEJORROS EN EL MODAL DE SUELO --}}
-                <div class="bg-yellow-50/50 p-4 rounded-xl border border-yellow-200">
-                    <h4 class="font-bold text-yellow-800 border-b border-yellow-200 pb-1 mb-2 flex items-center gap-1.5">
-                        <i class="fa-solid fa-bug text-yellow-600"></i> Inspección de Abejorros
-                    </h4>
-                    <div class="grid grid-cols-2 gap-4">
-                        <div>
-                            <span class="text-gray-400 block uppercase font-bold">Flores Visitadas</span>
-                            <span id="md_abejorros_flores" class="font-bold text-gray-800 text-sm"></span>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div class="border border-gray-200 rounded-xl overflow-hidden">
+                            <div class="bg-gray-100 p-2 font-bold text-gray-700 border-b border-gray-200">Condiciones Ambientales</div>
+                            <table class="w-full text-left font-medium divide-y divide-gray-100">
+                                <tr class="divide-x divide-gray-100">
+                                    <td class="p-2 text-gray-500">Temperatura</td>
+                                    <td id="md_temp" class="p-2 font-bold text-gray-800"></td>
+                                </tr>
+                                <tr class="divide-x divide-gray-100">
+                                    <td class="p-2 text-gray-500">Humedad Clima</td>
+                                    <td id="md_hum" class="p-2 font-bold text-gray-800"></td>
+                                </tr>
+                                <tr class="divide-x divide-gray-100">
+                                    <td class="p-2 text-gray-500">DPV Calculado</td>
+                                    <td id="md_dpv" class="p-2 font-mono font-bold text-gray-800"></td>
+                                </tr>
+                                <tr class="divide-x divide-gray-100">
+                                    <td class="p-2 text-gray-500">Radiación Registrada</td>
+                                    <td class="p-2 font-bold text-gray-800">
+                                        <span id="md_radiacion_num"></span> <span id="md_radiacion_semaforo" class="text-[10px] ml-1"></span>
+                                    </td>
+                                </tr>
+                                <tr class="divide-x divide-gray-100">
+                                    <td class="p-2 text-gray-500">Acción Radiación</td>
+                                    <td id="md_radiacion_accion" class="p-2 text-gray-600"></td>
+                                </tr>
+                            </table>
                         </div>
-                        <div>
-                            <span class="text-gray-400 block uppercase font-bold">Semáforo Evaluado</span>
-                            <span id="md_abejorros_semaforo" class="font-bold text-xs"></span>
+
+                        <div class="border border-gray-200 rounded-xl overflow-hidden">
+                            <div class="bg-gray-100 p-2 font-bold text-gray-700 border-b border-gray-200">Física y Química Base</div>
+                            <table class="w-full text-left font-medium divide-y divide-gray-100">
+                                <tr class="divide-x divide-gray-100">
+                                    <td class="p-2 text-gray-500">Tensiómetro</td>
+                                    <td id="md_tensiometro" class="p-2 font-bold text-gray-800"></td>
+                                </tr>
+                                <tr class="divide-x divide-gray-100">
+                                    <td class="p-2 text-gray-500">Estatus del Suelo</td>
+                                    <td id="md_tensiometro_estatus" class="p-2 font-bold text-gray-800"></td>
+                                </tr>
+                                <tr class="divide-x divide-gray-100">
+                                    <td class="p-2 text-gray-500">Conductividad (CE)</td>
+                                    <td id="md_ce" class="p-2 font-bold text-gray-800"></td>
+                                </tr>
+                                <tr class="divide-x divide-gray-100">
+                                    <td class="p-2 text-gray-500">Potencial pH</td>
+                                    <td id="md_ph" class="p-2 font-bold text-gray-800"></td>
+                                </tr>
+                                <tr class="divide-x divide-gray-100">
+                                    <td class="p-2 text-gray-500">Acción Alerta CE</td>
+                                    <td id="md_alerta_ce" class="p-2 font-bold text-red-700"></td>
+                                </tr>
+                            </table>
                         </div>
                     </div>
+
+                    {{-- APARTADO DE ABEJORROS EN EL MODAL DE SUELO --}}
+                    <div class="bg-yellow-50/50 p-4 rounded-xl border border-yellow-200">
+                        <h4 class="font-bold text-yellow-800 border-b border-yellow-200 pb-1 mb-2 flex items-center gap-1.5">
+                            <i class="fa-solid fa-bug text-yellow-600"></i> Inspección de Abejorros
+                        </h4>
+                        <div class="grid grid-cols-2 gap-4">
+                            <div>
+                                <span class="text-gray-400 block uppercase font-bold">Flores Visitadas</span>
+                                <span id="md_abejorros_flores" class="font-bold text-gray-800 text-sm"></span>
+                            </div>
+                            <div>
+                                <span class="text-gray-400 block uppercase font-bold">Semáforo Evaluado</span>
+                                <span id="md_abejorros_semaforo" class="font-bold text-xs"></span>
+                            </div>
+                        </div>
+                    </div>
+
+                    {{-- CONTENEDOR DE ANÁLISIS RÁPIDOS: Se oculta por completo si no hay registros --}}
+                    <div id="contenedor_wrapper_rapidos" class="border border-cyan-200 rounded-xl overflow-hidden">
+                        <div class="bg-cyan-600 text-white px-3 py-2.5 font-bold flex justify-between items-center">
+                            <span>Resultados: Análisis Rápidos Realizados en Campo</span>
+                            <span id="md_rapido_cumplio" class="bg-white text-cyan-800 px-2 py-0.5 rounded font-black text-[10px]"></span>
+                        </div>
+                        <div id="contenedor_tablas_rapidas" class="p-4 space-y-4 bg-gray-50/50">
+                            <!-- Generado por JS -->
+                        </div>
+                    </div>
+
+                    {{-- CONTENEDOR DE LABORATORIO: Se oculta por completo si no hay datos --}}
+                    <div id="md_box_laboratorio" class="border border-emerald-200 rounded-xl overflow-hidden hidden">
+                        <div class="bg-emerald-600 text-white p-2.5 font-bold flex justify-between items-center">
+                            <span><i class="fa-solid fa-microscope mr-1"></i> Desglose Completo: Análisis de Laboratorio</span>
+                            <span id="md_tipo_lab_badge" class="bg-white text-emerald-800 px-2 py-0.5 rounded font-bold text-[10px] uppercase"></span>
+                        </div>
+                        <div class="grid grid-cols-3 sm:grid-cols-6 text-center divide-x divide-y divide-gray-200 font-semibold bg-white" id="grid_laboratorio_elementos">
+                            <div class="p-2" id="box_l_mo"><span class="text-gray-400 block text-[10px] uppercase">MO</span><span id="md_l_mo">—</span></div>
+                            <div class="p-2" id="box_l_pbray"><span class="text-gray-400 block text-[10px] uppercase">P-Bray</span><span id="md_l_pbray">—</span></div>
+                            <div class="p-2" id="box_l_k"><span class="text-gray-400 block text-[10px] uppercase">K</span><span id="md_l_k">—</span></div>
+                            <div class="p-2" id="box_l_mg"><span class="text-gray-400 block text-[10px] uppercase">Mg</span><span id="md_l_mg">—</span></div>
+                            <div class="p-2" id="box_l_na"><span class="text-gray-400 block text-[10px] uppercase">Na</span><span id="md_l_na">—</span></div>
+                            <div class="p-2" id="box_l_fe"><span class="text-gray-400 block text-[10px] uppercase">Fe</span><span id="md_l_fe">—</span></div>
+                            <div class="p-2" id="box_l_zn"><span class="text-gray-400 block text-[10px] uppercase">Zn</span><span id="md_l_zn">—</span></div>
+                            <div class="p-2" id="box_l_mn"><span class="text-gray-400 block text-[10px] uppercase">Mn</span><span id="md_l_mn">—</span></div>
+                            <div class="p-2" id="box_l_cu"><span class="text-gray-400 block text-[10px] uppercase">Cu</span><span id="md_l_cu">—</span></div>
+                            <div class="p-2" id="box_l_b"><span class="text-gray-400 block text-[10px] uppercase">B</span><span id="md_l_b">—</span></div>
+                            <div class="p-2" id="box_l_s"><span class="text-gray-400 block text-[10px] uppercase">S</span><span id="md_l_s">—</span></div>
+                            <div class="p-2" id="box_l_nno3"><span class="text-gray-400 block text-[10px] uppercase">N-NO3</span><span id="md_l_nno3">—</span></div>
+                        </div>
+                    </div>
                 </div>
 
-                {{-- CONTENEDOR DE ANÁLISIS RÁPIDOS: Se oculta por completo si no hay registros --}}
-                <div id="contenedor_wrapper_rapidos" class="border border-cyan-200 rounded-xl overflow-hidden">
-                    <div class="bg-cyan-600 text-white px-3 py-2.5 font-bold flex justify-between items-center">
-                        <span>Resultados: Análisis Rápidos Realizados en Campo</span>
-                        <span id="md_rapido_cumplio" class="bg-white text-cyan-800 px-2 py-0.5 rounded font-black text-[10px]"></span>
-                    </div>
-                    <div id="contenedor_tablas_rapidas" class="p-4 space-y-4 bg-gray-50/50">
-                        <!-- Generado por JS -->
-                    </div>
+                <div class="bg-gray-100 p-4 border-t border-gray-200 flex justify-end shrink-0 sticky bottom-0 z-20">
+                    <button type="button" onclick="cerrarModalDetalle()" class="px-5 py-2 bg-gray-700 hover:bg-gray-800 text-white font-bold rounded-lg text-xs transition cursor-pointer">Cerrar Inspección</button>
                 </div>
 
-                {{-- CONTENEDOR DE LABORATORIO: Se oculta por completo si no hay datos --}}
-                <div id="md_box_laboratorio" class="border border-emerald-200 rounded-xl overflow-hidden hidden">
-                    <div class="bg-emerald-600 text-white p-2.5 font-bold flex justify-between items-center">
-                        <span><i class="fa-solid fa-microscope mr-1"></i> Desglose Completo: Análisis de Laboratorio</span>
-                        <span id="md_tipo_lab_badge" class="bg-white text-emerald-800 px-2 py-0.5 rounded font-bold text-[10px] uppercase"></span>
-                    </div>
-                    <div class="grid grid-cols-3 sm:grid-cols-6 text-center divide-x divide-y divide-gray-200 font-semibold bg-white" id="grid_laboratorio_elementos">
-                        <div class="p-2" id="box_l_mo"><span class="text-gray-400 block text-[10px] uppercase">MO</span><span id="md_l_mo">—</span></div>
-                        <div class="p-2" id="box_l_pbray"><span class="text-gray-400 block text-[10px] uppercase">P-Bray</span><span id="md_l_pbray">—</span></div>
-                        <div class="p-2" id="box_l_k"><span class="text-gray-400 block text-[10px] uppercase">K</span><span id="md_l_k">—</span></div>
-                        <div class="p-2" id="box_l_mg"><span class="text-gray-400 block text-[10px] uppercase">Mg</span><span id="md_l_mg">—</span></div>
-                        <div class="p-2" id="box_l_na"><span class="text-gray-400 block text-[10px] uppercase">Na</span><span id="md_l_na">—</span></div>
-                        <div class="p-2" id="box_l_fe"><span class="text-gray-400 block text-[10px] uppercase">Fe</span><span id="md_l_fe">—</span></div>
-                        <div class="p-2" id="box_l_zn"><span class="text-gray-400 block text-[10px] uppercase">Zn</span><span id="md_l_zn">—</span></div>
-                        <div class="p-2" id="box_l_mn"><span class="text-gray-400 block text-[10px] uppercase">Mn</span><span id="md_l_mn">—</span></div>
-                        <div class="p-2" id="box_l_cu"><span class="text-gray-400 block text-[10px] uppercase">Cu</span><span id="md_l_cu">—</span></div>
-                        <div class="p-2" id="box_l_b"><span class="text-gray-400 block text-[10px] uppercase">B</span><span id="md_l_b">—</span></div>
-                        <div class="p-2" id="box_l_s"><span class="text-gray-400 block text-[10px] uppercase">S</span><span id="md_l_s">—</span></div>
-                        <div class="p-2" id="box_l_nno3"><span class="text-gray-400 block text-[10px] uppercase">N-NO3</span><span id="md_l_nno3">—</span></div>
-                    </div>
-                </div>
             </div>
-
-            <div class="bg-gray-100 p-4 border-t border-gray-200 flex justify-end shrink-0 sticky bottom-0 z-20">
-                <button type="button" onclick="cerrarModalDetalle()" class="px-5 py-2 bg-gray-700 hover:bg-gray-800 text-white font-bold rounded-lg text-xs transition cursor-pointer">Cerrar Inspección</button>
-            </div>
-
         </div>
     </div>
-</div>
-   
 
     <!-- MODAL DE ELIMINACIÓN UNIFICADO -->
     <div id="modalGenericoEliminar" class="fixed inset-0 bg-gray-900/60 backdrop-blur-xs hidden items-center justify-center z-50 p-4">
@@ -692,7 +703,7 @@
             const tipoLab = boton.getAttribute('data-tipo_lab');
             const boxLab = document.getElementById('md_box_laboratorio');
             const elementosLab = ['mo', 'pbray', 'k', 'mg', 'na', 'fe', 'zn', 'mn', 'cu', 'b', 's', 'nno3'];
-            
+
             let tieneDatosLab = false;
 
             elementosLab.forEach(el => {

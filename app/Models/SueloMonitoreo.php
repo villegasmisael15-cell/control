@@ -15,6 +15,7 @@ class SueloMonitoreo extends Model
     // Habilitamos los campos para poder usar SueloMonitoreo::create() de forma segura
     protected $fillable = [
         'fecha',
+        'invernadero',
         'sector',
         'user_id',
         'temperatura',

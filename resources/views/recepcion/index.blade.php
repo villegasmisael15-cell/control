@@ -162,9 +162,10 @@
                             @foreach($grupoNacional as $nacional)
                             @php
                             $caracNac = \App\Models\SectorCaracteristica::where('user_id', $nacional->productor_id)
-                            ->where('sector', $nacional->sector_registro)
-                            ->first();
+                                ->where('sector', $nacional->sector_registro)
+                                ->first();
                             $invNac = $caracNac ? $caracNac->invernadero : 'General';
+                            $tipoNac = $caracNac ? strtolower((string) ($caracNac->tipo ?? 'hidroponia')) : null;
                             @endphp
                             <tr class="hover:bg-gray-50/70 transition">
                                 <td class="px-4 py-3 font-bold text-gray-900 text-center">{{ $nacional->semana_nacional }}</td>
@@ -173,9 +174,16 @@
                                 </td>
                                 <td class="px-4 py-3 font-medium text-gray-800">{{ $nacional->productor->name ?? 'N/A' }}</td>
                                 <td class="px-2 sm:px-4 py-2.5 sm:py-3 font-medium text-gray-600">
-                                    <span class="inline-flex items-center gap-1 bg-emerald-50 text-emerald-800 text-[11px] sm:text-xs px-2 sm:px-2.5 py-1 rounded-md font-semibold border border-emerald-200 whitespace-normal text-left break-words leading-tight">
-                                        {{ $invNac }} — {{ $nacional->sector_registro }}
-                                    </span>
+                                    <div class="inline-flex flex-wrap items-center gap-1.5">
+                                        <span class="inline-flex items-center gap-1 bg-emerald-50 text-emerald-800 text-[11px] sm:text-xs px-2 sm:px-2.5 py-1 rounded-md font-semibold border border-emerald-200 whitespace-normal text-left break-words leading-tight">
+                                            {{ $invNac }} — {{ $nacional->sector_registro }}
+                                        </span>
+                                        @if($tipoNac === 'suelo')
+                                        <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200 uppercase">Suelo</span>
+                                        @elseif($tipoNac === 'hidroponia')
+                                        <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-cyan-100 text-cyan-800 border border-cyan-200 uppercase">Hidroponía</span>
+                                        @endif
+                                    </div>
                                 </td>
                                 <td class="px-3 py-3 text-center bg-emerald-50/20 font-semibold text-gray-900">
                                     <div>{{ number_format($nacional->cajas_comerciales_vigentes) }}</div>
@@ -305,18 +313,26 @@
                             @foreach($grupoExportacion as $exportacion)
                             @php
                             $caracExp = \App\Models\SectorCaracteristica::where('user_id', $exportacion->productor_id)
-                            ->where('sector', $exportacion->sector_registro)
-                            ->first();
+                                ->where('sector', $exportacion->sector_registro)
+                                ->first();
                             $invExp = $caracExp ? $caracExp->invernadero : 'General';
+                            $tipoExp = $caracExp ? strtolower((string) ($caracExp->tipo ?? 'hidroponia')) : null;
                             @endphp
                             <tr class="hover:bg-gray-50/70 transition">
                                 <td class="px-4 py-3 font-bold text-gray-900 text-center">{{ $exportacion->semana_exportacion }}</td>
                                 <td class="px-4 py-3 whitespace-nowrap text-gray-700">{{ \Carbon\Carbon::parse($exportacion->fecha_exportacion)->format('d/m/Y') }}</td>
                                 <td class="px-4 py-3 font-medium text-gray-800">{{ $exportacion->productor->name ?? 'N/A' }}</td>
                                 <td class="px-2 sm:px-4 py-2.5 sm:py-3 font-medium text-gray-600">
-                                    <span class="inline-flex items-center gap-1 bg-emerald-50 text-emerald-800 text-[11px] sm:text-xs px-2 sm:px-2.5 py-1 rounded-md font-semibold border border-emerald-200 whitespace-normal text-left break-words leading-tight">
-                                        {{ $invExp }} — {{ $exportacion->sector_registro }}
-                                    </span>
+                                    <div class="inline-flex flex-wrap items-center gap-1.5">
+                                        <span class="inline-flex items-center gap-1 bg-emerald-50 text-emerald-800 text-[11px] sm:text-xs px-2 sm:px-2.5 py-1 rounded-md font-semibold border border-emerald-200 whitespace-normal text-left break-words leading-tight">
+                                            {{ $invExp }} — {{ $exportacion->sector_registro }}
+                                        </span>
+                                        @if($tipoExp === 'suelo')
+                                        <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200 uppercase">Suelo</span>
+                                        @elseif($tipoExp === 'hidroponia')
+                                        <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-cyan-100 text-cyan-800 border border-cyan-200 uppercase">Hidroponía</span>
+                                        @endif
+                                    </div>
                                 </td>
                                 <td class="px-4 py-3 text-center bg-blue-50/10 font-semibold text-gray-900">{{ number_format($exportacion->cajas_exportacion) }}</td>
                                 <td class="px-4 py-3 text-center bg-blue-50/10 text-gray-700 font-medium">
@@ -497,7 +513,7 @@
                         <select name="productor_id" id="productor_select" onchange="filtrarDatosPorOperador()" class="w-full border border-gray-300 rounded-lg p-2.5 text-sm outline-none text-gray-800 bg-white focus:border-amber-500 focus:ring-1 focus:ring-amber-500">
                             <option value="" disabled selected>-- Selecciona un dueño --</option>
                             @foreach($productores as $productor)
-                            <option value="{{ $productor->id }}" data-sectores='{!! json_encode($productor->sectorCaracteristicas->map(fn($s) => ["invernadero" => $s->invernadero, "sector" => $s->sector])) !!}'>
+                            <option value="{{ $productor->id }}" data-sectores='{!! json_encode($productor->sectorCaracteristicas->map(fn($s) => ["invernadero" => $s->invernadero, "sector" => $s->sector, "tipo" => $s->tipo ?? "hidroponia"])) !!}'>
                                 {{ $productor->name }}
                             </option>
                             @endforeach
@@ -756,17 +772,13 @@
     <footer class="bg-white border-t border-gray-200 py-4 text-center text-sm text-gray-500 w-full mt-auto">
         &copy; {{ date('Y') }} Sistema Control. Todos los derechos reservados.
     </footer>
-
-    <link class="hidden" id="flatpickr-css" rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
+<link class="hidden" id="flatpickr-css" rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
     <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
     <script src="https://cdn.jsdelivr.net/npm/flatpickr/dist/l10n/es.js"></script>
 
     <script>
         let modoCaptura = 'recepcion';
-
-        // Variable global para alimentar los selects de productores en la captura masiva
         const productoresGlobal = @json($productoresFormatted);
-
 
         let contadorFilasEmbarque = 0;
         let contadorFilasNacional = 0;
@@ -866,7 +878,6 @@
             modoCaptura = tipo;
 
             if (tipo === 'rechazo') {
-                // RECHAZO DE EXPORTACIÓN: Formulario individual previo e intacto
                 if (titulo) titulo.innerHTML = '<i class="fa-solid fa-ban text-red-500"></i> Capturar Kg de Rechazo de Exportación';
                 if (esRechazoInput) esRechazoInput.value = "1";
 
@@ -876,7 +887,6 @@
                 if (selectProductorInd) selectProductorInd.required = true;
                 calcularTotalesNacional();
             } else {
-                // ENTRADA NACIONAL: Captura múltiple por filas
                 if (titulo) titulo.innerHTML = '<i class="fa-solid fa-house-chimney text-amber-600"></i> Registrar Entrada Nacional';
                 if (esRechazoInput) esRechazoInput.value = "0";
 
@@ -981,9 +991,10 @@
             if (productor && productor.sectores && productor.sectores.length > 0) {
                 productor.sectores.forEach(s => {
                     if (s.sector) {
+                        const tipoLabel = (s.tipo || 'hidroponia').toLowerCase() === 'suelo' ? 'Suelo' : 'Hidroponía';
                         const option = document.createElement('option');
                         option.value = s.sector;
-                        option.textContent = `${s.invernadero} — ${s.sector}`;
+                        option.textContent = `${s.invernadero} — ${s.sector} (${tipoLabel})`;
                         selectSector.appendChild(option);
                     }
                 });
@@ -1094,9 +1105,10 @@
             if (productor && productor.sectores && productor.sectores.length > 0) {
                 productor.sectores.forEach(s => {
                     if (s.sector) {
+                        const tipoLabel = (s.tipo || 'hidroponia').toLowerCase() === 'suelo' ? 'Suelo' : 'Hidroponía';
                         const option = document.createElement('option');
                         option.value = s.sector;
-                        option.textContent = `${s.invernadero} — ${s.sector}`;
+                        option.textContent = `${s.invernadero} — ${s.sector} (${tipoLabel})`;
                         selectSector.appendChild(option);
                     }
                 });
@@ -1209,9 +1221,10 @@
             if (pares && pares.length > 0) {
                 pares.forEach(item => {
                     if (item.sector) {
+                        const tipoLabel = (item.tipo || 'hidroponia').toLowerCase() === 'suelo' ? 'Suelo' : 'Hidroponía';
                         const option = document.createElement('option');
                         option.value = item.sector;
-                        option.textContent = `${item.invernadero} — ${item.sector}`;
+                        option.textContent = `${item.invernadero} — ${item.sector} (${tipoLabel})`;
                         selectSector.appendChild(option);
                     }
                 });
