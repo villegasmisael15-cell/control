@@ -11,13 +11,13 @@ use Carbon\Carbon;
 class ExportarYLimpiarSensores extends Command
 {
     protected $signature = 'sensores:exportar-limpiar';
-    protected $description = 'Exporta los registros antiguos por cada zona a archivos CSV independientes (sin ID), los envía por correo en lotes bajo el límite SMTP y los borra del servidor';
+    protected $description = 'Exporta los registros por cada zona a archivos CSV independientes (sin ID), los envía por correo en lotes bajo el límite SMTP y los borra del servidor';
 
     private const MAX_BYTES_POR_CORREO = 15 * 1024 * 1024; // 15 MB bajo el límite de 20 MB
 
     public function handle()
     {
-        $limiteFecha = Carbon::now()->subDays(7);
+        $limiteFecha = Carbon::now();
         $correoDestino = 'villegasmisael15@gmail.com';
         $rutaCarpeta = 'respaldos';
 
@@ -93,7 +93,7 @@ class ExportarYLimpiarSensores extends Command
                 }
 
                 $loteNumero++;
-                $periodoTexto = "Registros anteriores a " . $limiteFecha->format('d/m/Y') . " (Lote {$loteNumero})";
+                $periodoTexto = "Corte al " . $limiteFecha->format('d/m/Y H:i') . " (Lote {$loteNumero})";
 
                 Mail::send([], [], function ($message) use ($correoDestino, $archivosAdjuntos, $periodoTexto) {
                     $message->to($correoDestino)
