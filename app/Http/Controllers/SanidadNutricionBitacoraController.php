@@ -1,53 +1,81 @@
 <?php
 
 namespace App\Http\Controllers;
-use App\Models\SectorCaracteristica;
-use App\Models\SanidadNutricionBitacora;
+
+use App\Models\Ciclo;
 use App\Models\ManejoAgroquimico;
 use App\Models\ManejoFertilizante;
+use App\Models\OperadorSector;
+use App\Models\SanidadNutricionBitacora;
+use App\Models\SectorCaracteristica;
 use App\Models\User;
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Carbon;
 use Barryvdh\DomPDF\Facade\Pdf;
+use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 
 class SanidadNutricionBitacoraController extends Controller
 {
+    private function esAdministrador(?string $rol): bool
+    {
+        return in_array($rol, ['administrador', 'admin_general'], true)
+            || str_contains((string) $rol, 'administrador');
+    }
+
     public function index(Request $request)
     {
         $user = auth()->user();
+        $esAdmin = $this->esAdministrador($user->rol);
+        $cicloActivoId = Ciclo::activoId();
 
-        // 1. Carga la bitácora con sus relaciones y ordena de forma cronológica descendente
         $query = SanidadNutricionBitacora::with(['operador', 'agroquimicos', 'fertilizantes'])
             ->orderBy('fecha', 'desc');
 
-        // 2. Control de accesos por Rol (Dueño o Administrador)
-        if ($user->rol === 'dueno') {
-            // Obtenemos los sectores que le pertenecen a este dueño desde la tabla sector_caracteristicas
-            $sectoresDueño = DB::table('sector_caracteristicas')
-                ->where('user_id', $user->id)
-                ->pluck('sector')
-                ->toArray();
-
-            $query->whereIn('sector', $sectoresDueño);
-        } elseif ($user->rol !== 'administrador') {
-            $sectoresTexto = $user->sectores;
-            $sectoresAsignados = $sectoresTexto ? array_map('trim', explode(',', $sectoresTexto)) : [];
-            $query->whereIn('sector', $sectoresAsignados);
+        if (!$esAdmin) {
+            $query->where('ciclo_id', $cicloActivoId);
         }
 
-        // Buscador unificado para el Administrador / Dueño
+        if ($user->rol === 'dueno') {
+            $sectoresDueño = SectorCaracteristica::where('user_id', $user->id)
+                ->where('ciclo_id', $cicloActivoId)
+                ->pluck('sector')
+                ->map(fn($s) => trim((string) $s))
+                ->filter()
+                ->unique()
+                ->values()
+                ->toArray();
+
+            if (empty($sectoresDueño)) {
+                $query->whereRaw('1 = 0');
+            } else {
+                $query->whereIn('sector', $sectoresDueño);
+            }
+        } elseif (!$esAdmin) {
+            $sectoresOperador = OperadorSector::where('user_id', $user->id)
+                ->pluck('sector')
+                ->map(fn($s) => trim((string) $s))
+                ->filter()
+                ->unique()
+                ->values()
+                ->toArray();
+
+            if (empty($sectoresOperador)) {
+                $query->whereRaw('1 = 0');
+            } else {
+                $query->whereIn('sector', $sectoresOperador);
+            }
+        }
+
         if ($request->filled('buscar_termino')) {
             $termino = $request->input('buscar_termino');
             $query->where(function ($q) use ($termino) {
                 $q->where('sector', 'LIKE', '%' . $termino . '%')
-                  ->orWhereHas('operador', function ($subQuery) use ($termino) {
-                      $subQuery->where('name', 'LIKE', '%' . $termino . '%');
-                  });
+                    ->orWhereHas('operador', function ($subQuery) use ($termino) {
+                        $subQuery->where('name', 'LIKE', '%' . $termino . '%');
+                    });
             });
         }
 
-        // 3. Filtros temporales (Semana / Mes)
         $semana = $request->input('semana');
         $mes = $request->input('mes');
 
@@ -85,24 +113,24 @@ class SanidadNutricionBitacoraController extends Controller
         return view('sanidad.index', compact('bitacoras'));
     }
 
-   public function create()
+    public function create()
     {
         $user = auth()->user();
-        if ($user->rol !== 'administrador' && $user->rol !== 'dueno' && $user->rol !== 'admin_general') {
+        if (!$this->esAdministrador($user->rol) && $user->rol !== 'dueno') {
             return redirect()->route('sanidad.index')
                 ->withErrors(['error' => 'Acceso denegado. No tiene permisos para asignar bitácoras.']);
         }
 
-        // 1. Obtener usuarios dueños o administradores con sus sectores y características cargadas
-        $operadores = User::where('rol', 'dueno')
-            ->orWhere('rol', 'administrador')
-            ->orWhere('rol', 'admin_general')
-            ->with('sectorCaracteristicas')
+        $cicloActivoId = Ciclo::activoId();
+
+        $operadores = User::whereIn('rol', ['dueno', 'administrador', 'admin_general'])
+            ->with(['sectorCaracteristicas' => function ($q) use ($cicloActivoId) {
+                $q->where('ciclo_id', $cicloActivoId);
+            }])
             ->orderBy('name', 'asc')
             ->get();
 
-        // 2. Construir un mapa robusto indexado por sector, id y combinación completa
-        $todasCaracteristicas = SectorCaracteristica::all();
+        $todasCaracteristicas = SectorCaracteristica::where('ciclo_id', $cicloActivoId)->get();
         $sectoresConVariedad = [];
 
         foreach ($todasCaracteristicas as $carac) {
@@ -111,10 +139,9 @@ class SanidadNutricionBitacoraController extends Controller
                 'sector'           => $carac->sector,
                 'variedad'         => $carac->variedad ?? '',
                 'fecha_trasplante' => $carac->fecha_trasplante ?? '',
-                'numero_plantas'   => $carac->numero_plantas ?? ''
+                'numero_plantas'   => $carac->numero_plantas ?? '',
             ];
-            
-            // Indexamos de varias formas para blindar la búsqueda en JS
+
             $sectoresConVariedad[$carac->sector] = $info;
             $sectoresConVariedad[$carac->id] = $info;
             $sectoresConVariedad[$carac->invernadero . ' — ' . $carac->sector] = $info;
@@ -122,33 +149,37 @@ class SanidadNutricionBitacoraController extends Controller
 
         return view('sanidad.create', compact('operadores', 'sectoresConVariedad'));
     }
+
     public function store(Request $request)
     {
         $user = auth()->user();
-        if ($user->rol !== 'administrador' && $user->rol !== 'dueno') {
+        if (!$this->esAdministrador($user->rol) && $user->rol !== 'dueno') {
             return redirect()->route('sanidad.index')
                 ->withErrors(['error' => 'Acceso denegado. No tiene permisos para guardar registros.']);
         }
 
         $request->validate([
-            'fecha' => 'required|date',
-            'sector' => 'required|string|max:255',
-            'operador_id' => 'required|exists:users,id',
-            'agro_indices' => 'required|array',
-            'tanques_indices' => 'nullable|array',
-            'variedad_sector' => 'nullable|string|max:255',
-            'numero_plantas_sector' => 'nullable|integer',
-            'fecha_trasplante_sector' => 'nullable|date',
-            'labores_culturales' => 'nullable|string|max:255',
+            'fecha'                         => 'required|date',
+            'sector'                        => 'required|string|max:255',
+            'operador_id'                   => 'required|exists:users,id',
+            'agro_indices'                  => 'required|array',
+            'tanques_indices'               => 'nullable|array',
+            'variedad_sector'               => 'nullable|string|max:255',
+            'numero_plantas_sector'         => 'nullable|integer',
+            'fecha_trasplante_sector'       => 'nullable|date',
+            'labores_culturales'            => 'nullable|string|max:255',
             'fertilizantes_observaciones' => 'nullable|string|max:255',
         ]);
+
+        $cicloActivoId = Ciclo::activoId();
 
         DB::beginTransaction();
 
         try {
             $bitacora = SanidadNutricionBitacora::create([
-                'fecha' => $request->fecha,
-                'sector' => $request->sector,
+                'ciclo_id'    => $cicloActivoId,
+                'fecha'       => $request->fecha,
+                'sector'      => $request->sector,
                 'operador_id' => $request->operador_id,
             ]);
 
@@ -163,6 +194,7 @@ class SanidadNutricionBitacoraController extends Controller
 
                 foreach ($productos as $pIdx => $nombreProducto) {
                     ManejoAgroquimico::create([
+                        'ciclo_id'               => $cicloActivoId,
                         'bitacora_id'            => $bitacora->id,
                         'fecha_aplicacion'       => $fAplicacion,
                         'aplicacion'             => $tAplicacion,
@@ -182,14 +214,15 @@ class SanidadNutricionBitacoraController extends Controller
 
             if ($request->filled('tanques_indices') && is_array($request->tanques_indices)) {
                 foreach ($request->tanques_indices as $tIdx) {
-                    $nombreTanque  = $request->input("tanque_{$tIdx}");
-                    $tipoSolucion  = $request->input("tipo_solucion_{$tIdx}");
-                    $acciones      = $request->input("accion_texto_{$tIdx}", []);
-                    $cantidades    = $request->input("cantidad_{$tIdx}", []);
-                    $unidadesFilt  = $request->input("unidad_cantidad_{$tIdx}", []);
+                    $nombreTanque = $request->input("tanque_{$tIdx}");
+                    $tipoSolucion = $request->input("tipo_solucion_{$tIdx}");
+                    $acciones     = $request->input("accion_texto_{$tIdx}", []);
+                    $cantidades   = $request->input("cantidad_{$tIdx}", []);
+                    $unidadesFilt = $request->input("unidad_cantidad_{$tIdx}", []);
 
                     foreach ($acciones as $aIdx => $accionTexto) {
                         ManejoFertilizante::create([
+                            'ciclo_id'           => $cicloActivoId,
                             'bitacora_id'        => $bitacora->id,
                             'tanque'             => $nombreTanque,
                             'tipo_solucion'      => $tipoSolucion,
@@ -206,7 +239,6 @@ class SanidadNutricionBitacoraController extends Controller
             DB::commit();
 
             return redirect()->route('sanidad.index')->with('status', '¡Bitácora de Sanidad y Nutrición guardada con éxito!');
-
         } catch (\Exception $e) {
             DB::rollBack();
             return redirect()->back()->withInput()->withErrors(['error' => 'Error al guardar el registro: ' . $e->getMessage()]);
@@ -216,44 +248,39 @@ class SanidadNutricionBitacoraController extends Controller
     public function edit($id)
     {
         $user = auth()->user();
-        if ($user->rol !== 'administrador' && $user->rol !== 'dueno') {
+        if (!$this->esAdministrador($user->rol) && $user->rol !== 'dueno') {
             return redirect()->route('sanidad.index')
                 ->withErrors(['error' => 'Acceso denegado. No tiene permisos para editar bitácoras.']);
         }
 
         $bitacora = SanidadNutricionBitacora::with(['agroquimicos', 'fertilizantes'])->findOrFail($id);
+        $cicloBitacora = $bitacora->ciclo_id ?: Ciclo::activoId();
 
-        $operadores = User::where('rol', 'dueno')
-            ->orWhere('rol', 'administrador')
-            ->select('id', 'name', 'sectores')
+        $operadores = User::whereIn('rol', ['dueno', 'administrador', 'admin_general'])
+            ->with(['sectorCaracteristicas' => function ($q) use ($cicloBitacora) {
+                $q->where('ciclo_id', $cicloBitacora);
+            }])
+            ->select('id', 'name', 'rol')
             ->orderBy('name', 'asc')
             ->get();
 
-        $todosLosSectoresTexto = User::whereNotNull('sectores')->pluck('sectores')->toArray();
-        $sectoresUnicos = [];
-        foreach ($todosLosSectoresTexto as $cadena) {
-            $partes = explode(',', $cadena);
-            foreach ($partes as $sector) {
-                $sectorLimpio = trim($sector);
-                if (!empty($sectorLimpio)) {
-                    $sectoresUnicos[] = $sectorLimpio;
-                }
-            }
-        }
-        $listaSectores = array_unique($sectoresUnicos);
-
+        $todasCaracteristicas = SectorCaracteristica::where('ciclo_id', $cicloBitacora)->get();
         $sectoresConVariedad = [];
-        foreach ($listaSectores as $sectorName) {
-            $caracteristica = DB::table('sector_caracteristicas')
-                ->where('sector', $sectorName)
-                ->first();
 
-            $sectoresConVariedad[$sectorName] = [
-                'variedad'         => $caracteristica ? $caracteristica->variedad : '',
-                'fecha_trasplante' => $caracteristica ? $caracteristica->fecha_trasplante : '',
-                'numero_plantas'   => $caracteristica ? $caracteristica->numero_plantas : ''
+        foreach ($todasCaracteristicas as $carac) {
+            $info = [
+                'invernadero'      => $carac->invernadero,
+                'sector'           => $carac->sector,
+                'variedad'         => $carac->variedad ?? '',
+                'fecha_trasplante' => $carac->fecha_trasplante ?? '',
+                'numero_plantas'   => $carac->numero_plantas ?? '',
             ];
+
+            $sectoresConVariedad[$carac->sector] = $info;
+            $sectoresConVariedad[$carac->id] = $info;
+            $sectoresConVariedad[$carac->invernadero . ' — ' . $carac->sector] = $info;
         }
+
         ksort($sectoresConVariedad);
 
         return view('sanidad.edit', compact('bitacora', 'operadores', 'sectoresConVariedad'));
@@ -262,21 +289,21 @@ class SanidadNutricionBitacoraController extends Controller
     public function update(Request $request, $id)
     {
         $user = auth()->user();
-        if ($user->rol !== 'administrador' && $user->rol !== 'dueno') {
+        if (!$this->esAdministrador($user->rol) && $user->rol !== 'dueno') {
             return redirect()->route('sanidad.index')
                 ->withErrors(['error' => 'Acceso denegado. No tiene permisos para modificar registros.']);
         }
 
         $request->validate([
-            'fecha' => 'required|date',
-            'sector' => 'required|string|max:255',
-            'operador_id' => 'required|exists:users,id',
-            'agro_indices' => 'required|array',
-            'tanques_indices' => 'nullable|array',
-            'variedad_sector' => 'nullable|string|max:255',
-            'numero_plantas_sector' => 'nullable|integer',
-            'fecha_trasplante_sector' => 'nullable|date',
-            'labores_culturales' => 'nullable|string|max:255',
+            'fecha'                         => 'required|date',
+            'sector'                        => 'required|string|max:255',
+            'operador_id'                   => 'required|exists:users,id',
+            'agro_indices'                  => 'required|array',
+            'tanques_indices'               => 'nullable|array',
+            'variedad_sector'               => 'nullable|string|max:255',
+            'numero_plantas_sector'         => 'nullable|integer',
+            'fecha_trasplante_sector'       => 'nullable|date',
+            'labores_culturales'            => 'nullable|string|max:255',
             'fertilizantes_observaciones' => 'nullable|string|max:255',
         ]);
 
@@ -284,10 +311,11 @@ class SanidadNutricionBitacoraController extends Controller
 
         try {
             $bitacora = SanidadNutricionBitacora::findOrFail($id);
+            $cicloRegistro = $bitacora->ciclo_id ?: Ciclo::activoId();
 
             $bitacora->update([
-                'fecha' => $request->fecha,
-                'sector' => $request->sector,
+                'fecha'       => $request->fecha,
+                'sector'      => $request->sector,
                 'operador_id' => $request->operador_id,
             ]);
 
@@ -305,6 +333,7 @@ class SanidadNutricionBitacoraController extends Controller
 
                 foreach ($productos as $pIdx => $nombreProducto) {
                     ManejoAgroquimico::create([
+                        'ciclo_id'               => $cicloRegistro,
                         'bitacora_id'            => $bitacora->id,
                         'fecha_aplicacion'       => $fAplicacion,
                         'aplicacion'             => $tAplicacion,
@@ -322,14 +351,15 @@ class SanidadNutricionBitacoraController extends Controller
 
             if ($request->filled('tanques_indices') && is_array($request->tanques_indices)) {
                 foreach ($request->tanques_indices as $tIdx) {
-                    $nombreTanque  = $request->input("tanque_{$tIdx}");
-                    $tipoSolucion  = $request->input("tipo_solucion_{$tIdx}");
-                    $acciones      = $request->input("accion_texto_{$tIdx}", []);
-                    $cantidades    = $request->input("cantidad_{$tIdx}", []);
-                    $unidadesFilt  = $request->input("unidad_cantidad_{$tIdx}", []);
+                    $nombreTanque = $request->input("tanque_{$tIdx}");
+                    $tipoSolucion = $request->input("tipo_solucion_{$tIdx}");
+                    $acciones     = $request->input("accion_texto_{$tIdx}", []);
+                    $cantidades   = $request->input("cantidad_{$tIdx}", []);
+                    $unidadesFilt = $request->input("unidad_cantidad_{$tIdx}", []);
 
                     foreach ($acciones as $aIdx => $accionTexto) {
                         ManejoFertilizante::create([
+                            'ciclo_id'           => $cicloRegistro,
                             'bitacora_id'        => $bitacora->id,
                             'tanque'             => $nombreTanque,
                             'tipo_solucion'      => $tipoSolucion,
@@ -346,7 +376,6 @@ class SanidadNutricionBitacoraController extends Controller
             DB::commit();
 
             return redirect()->route('sanidad.index')->with('status', '¡Bitácora actualizada con éxito!');
-
         } catch (\Exception $e) {
             DB::rollBack();
             return redirect()->back()->withInput()->withErrors(['error' => 'Error al actualizar el registro: ' . $e->getMessage()]);

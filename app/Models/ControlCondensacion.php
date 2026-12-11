@@ -1,4 +1,5 @@
 <?php
+
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -11,8 +12,9 @@ class ControlCondensacion extends Model
     protected $table = 'control_condensaciones';
 
     protected $fillable = [
+        'ciclo_id',
         'semana',
-        'fecha', 
+        'fecha',
         'agropark',
     ];
 }

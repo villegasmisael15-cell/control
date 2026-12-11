@@ -28,7 +28,7 @@
                     <span class="truncate">{{ auth()->user()->name }}</span>
                 </span>
 
-                @if(str_contains(auth()->user()->rol, 'administrador') || str_contains(auth()->user()->rol, 'usuario_comercial') || str_contains(auth()->user()->rol, 'dueno'))
+             @if(str_contains(auth()->user()->rol, 'administrador') || str_contains(auth()->user()->rol, 'usuario_comercial'))
                 <a href="{{ route('dashboard') }}" class="bg-emerald-700 hover:bg-emerald-800 px-2.5 sm:px-3.5 py-1.5 rounded-md transition flex items-center gap-1 font-medium shadow-2xs whitespace-nowrap">
                     <i class="fa-solid fa-circle-chevron-left text-[10px]"></i>
                     <span class="hidden xs:inline">Volver al Panel</span>

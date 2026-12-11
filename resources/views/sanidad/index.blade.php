@@ -94,9 +94,9 @@
                 @can('es-administrador')
                 <div class="col-span-1 md:col-span-7 flex gap-2 items-end">
                     <div class="w-full">
-                        <label for="buscar_termino" class="block text-xs font-bold text-gray-600 uppercase mb-1.5 tracking-wider">Buscar por Sector u Operador:</label>
+                        <label for="buscar_termino" class="block text-xs font-bold text-gray-600 uppercase mb-1.5 tracking-wider">Buscar por dueño :</label>
                         <div class="relative">
-                            <input type="text" name="buscar_termino" id="buscar_termino" value="{{ request('buscar_termino') }}" placeholder="Ej: Sector 2 o Nombre del aplicador..." class="w-full bg-gray-50 border border-gray-300 text-gray-700 text-sm rounded-lg p-2 pr-8 focus:outline-emerald-500">
+                            <input type="text" name="buscar_termino" id="buscar_termino" value="{{ request('buscar_termino') }}" placeholder="Ej:  Nombre del aplicador..." class="w-full bg-gray-50 border border-gray-300 text-gray-700 text-sm rounded-lg p-2 pr-8 focus:outline-emerald-500">
                             @if(request('buscar_termino'))
                             <button type="button" onclick="document.getElementById('buscar_termino').value=''; this.form.submit();" class="absolute right-2.5 top-2.5 text-gray-400 hover:text-gray-600 text-xs">
                                 <i class="fa-solid fa-xmark"></i>

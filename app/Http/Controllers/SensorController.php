@@ -81,8 +81,12 @@ class SensorController extends Controller
         return view('telemetria.historial', compact('registros', 'tipo'));
     }
 
-    public function obtenerDatosEnVivo()
+    public function obtenerDatosEnVivo(Request $request)
     {
+        if (!$request->expectsJson() && !$request->ajax()) {
+            return redirect()->route('telemetria.index');
+        }
+
         $inv1 = Sensor::whereIn('esp32_id', ['INVERNADERO 1', 'INVERNADERO_1'])->latest()->take(10)->get();
         $inv2 = Sensor::whereIn('esp32_id', ['INVERNADERO 2', 'INVERNADERO_2'])->latest()->take(10)->get();
         $inv3 = Sensor::whereIn('esp32_id', ['INVERNADERO 3', 'INVERNADERO_3'])->latest()->take(10)->get();
@@ -112,7 +116,7 @@ class SensorController extends Controller
                 'datos' => $electro
             ],
             'alertas' => $alertas,
-        ]);
+        ])->header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
     }
 
     public function aceptarAlerta($id)

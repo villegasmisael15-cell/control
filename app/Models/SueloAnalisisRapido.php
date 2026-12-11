@@ -12,6 +12,7 @@ class SueloAnalisisRapido extends Model
     protected $table = 'suelo_analisis_rapidos';
 
     protected $fillable = [
+        'ciclo_id',
         'suelo_monitoreo_id',
         'tipo_analisis',
         'no3',
@@ -20,10 +21,9 @@ class SueloAnalisisRapido extends Model
         'na',
         'p',
         'ph',
-        'ce'
+        'ce',
     ];
 
-    // Relación inversa: Este análisis pertenece a un monitoreo general
     public function sueloMonitoreo()
     {
         return $this->belongsTo(SueloMonitoreo::class, 'suelo_monitoreo_id');

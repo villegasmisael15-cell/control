@@ -2,24 +2,36 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\SueloMonitoreo;
+use App\Models\Ciclo;
+use App\Models\OperadorSector;
+use App\Models\SectorCaracteristica;
 use App\Models\SueloAnalisisRapido;
+use App\Models\SueloMonitoreo;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
-use App\Models\SectorCaracteristica;
-use App\Models\OperadorSector;
 
 class SueloMonitoreoController extends Controller
 {
+    private function esAdministrador(?string $rol): bool
+    {
+        return in_array($rol, ['administrador', 'admin_general'], true)
+            || str_contains((string) $rol, 'administrador');
+    }
+
     public function index(Request $request)
     {
         $query = SueloMonitoreo::with('user')->orderBy('fecha', 'desc');
         $user = auth()->user();
+        $esAdmin = $this->esAdministrador($user->rol);
+        $cicloActivoId = Ciclo::activoId();
 
-        if (in_array($user->rol, ['administrador', 'admin_general'])) {
+        if (!$esAdmin) {
+            $query->where('ciclo_id', $cicloActivoId);
+        }
 
-            // 1. ADMINISTRADORES: Ven todos los registros de todos los dueños
+        if ($esAdmin) {
+            // 1. ADMINISTRADORES: Ven todos los registros de todos los dueños y ciclos
             if ($request->filled('buscar_termino')) {
                 $termino = $request->input('buscar_termino');
                 $query->where(function ($q) use ($termino) {
@@ -31,9 +43,9 @@ class SueloMonitoreoController extends Controller
                 });
             }
         } elseif ($user->rol === 'dueno') {
-
-            // 2. DUEÑO: Ve ÚNICAMENTE los registros cuyo user_id sea SU PROPIO ID
+            // 2. DUEÑO: Ve ÚNICAMENTE los registros del ciclo activo cuyo user_id sea SU PROPIO ID
             $sectoresDueño = SectorCaracteristica::where('user_id', $user->id)
+                ->where('ciclo_id', $cicloActivoId)
                 ->where('tipo', 'suelo')
                 ->get()
                 ->map(fn($item) => [
@@ -57,7 +69,6 @@ class SueloMonitoreoController extends Controller
                     });
             }
         } elseif (str_contains((string) $user->rol, 'operador')) {
-
             // 3. OPERADOR: Filtra por la combinación exacta dueno_id + invernadero + sector
             $asignacionesOperador = OperadorSector::where('user_id', $user->id)->get();
 
@@ -124,11 +135,16 @@ class SueloMonitoreoController extends Controller
     public function create()
     {
         $user = auth()->user();
+        $esAdmin = $this->esAdministrador($user->rol);
+        $cicloActivoId = Ciclo::activoId();
 
-        if (in_array($user->rol, ['administrador', 'admin_general'])) {
-            $sectores = SectorCaracteristica::where('tipo', 'suelo')->get();
+        if ($esAdmin) {
+            $sectores = SectorCaracteristica::where('tipo', 'suelo')
+                ->where('ciclo_id', $cicloActivoId)
+                ->get();
         } elseif ($user->rol === 'dueno') {
             $sectores = SectorCaracteristica::where('user_id', $user->id)
+                ->where('ciclo_id', $cicloActivoId)
                 ->where('tipo', 'suelo')
                 ->get();
         } else {
@@ -137,6 +153,7 @@ class SueloMonitoreoController extends Controller
 
             foreach ($asignaciones as $asig) {
                 $encontrado = SectorCaracteristica::where('user_id', $asig->dueno_id)
+                    ->where('ciclo_id', $cicloActivoId)
                     ->where('invernadero', trim($asig->invernadero))
                     ->where('sector', trim($asig->sector))
                     ->where('tipo', 'suelo')
@@ -154,10 +171,10 @@ class SueloMonitoreoController extends Controller
     public function store(Request $request)
     {
         $user = auth()->user();
+        $cicloActivoId = Ciclo::activoId();
         $sectorBuscado = trim((string) $request->input('sector'));
         $invernaderoBuscado = trim((string) $request->input('invernadero'));
 
-        // VALIDACIÓN ESTRICTA PARA OPERADOR
         if (str_contains((string) $user->rol, 'operador')) {
             $tienePermiso = OperadorSector::where('user_id', $user->id)
                 ->where('sector', $sectorBuscado)
@@ -187,6 +204,7 @@ class SueloMonitoreoController extends Controller
                 $idDuenoReal = $asignacion->dueno_id;
             } else {
                 $caracteristicaSector = SectorCaracteristica::where('sector', $sectorBuscado)
+                    ->where('ciclo_id', $cicloActivoId)
                     ->where('tipo', 'suelo')
                     ->when($invernaderoBuscado !== '', function ($q) use ($invernaderoBuscado) {
                         return $q->where('invernadero', $invernaderoBuscado);
@@ -198,6 +216,7 @@ class SueloMonitoreoController extends Controller
         }
 
         $caracteristicaRef = SectorCaracteristica::where('user_id', $idDuenoReal)
+            ->where('ciclo_id', $cicloActivoId)
             ->where('sector', $sectorBuscado)
             ->where('tipo', 'suelo')
             ->when($invernaderoBuscado !== '', function ($q) use ($invernaderoBuscado) {
@@ -212,31 +231,30 @@ class SueloMonitoreoController extends Controller
         $request->merge([
             'radiacion_hora' => now()->format('H:i:s'),
             'user_id'        => $idDuenoReal,
+            'ciclo_id'       => $cicloActivoId,
         ]);
 
         $request->validate([
-            'fecha' => 'required|date',
-            'sector' => 'required|string|max:255',
-            'invernadero' => 'nullable|string|max:255',
-            'temperatura' => 'nullable|numeric',
-            'humedad' => 'nullable|numeric',
-            'lectura_tensiometro' => 'nullable|numeric',
-            'tensiometro_estatus' => 'nullable|string|max:100',
-            'ce' => 'nullable|numeric',
-            'ph' => 'nullable|numeric',
-
-            'radiacion_hora' => 'required',
-            'radiacion_lectura' => 'nullable|integer|min:0',
-            'radiacion_semaforo' => 'nullable|string|max:255',
+            'ciclo_id'                => 'required|integer|exists:ciclos,id',
+            'fecha'                   => 'required|date',
+            'sector'                  => 'required|string|max:255',
+            'invernadero'             => 'nullable|string|max:255',
+            'temperatura'             => 'nullable|numeric',
+            'humedad'                 => 'nullable|numeric',
+            'lectura_tensiometro'     => 'nullable|numeric',
+            'tensiometro_estatus'     => 'nullable|string|max:100',
+            'ce'                      => 'nullable|numeric',
+            'ph'                      => 'nullable|numeric',
+            'radiacion_hora'          => 'required',
+            'radiacion_lectura'       => 'nullable|integer|min:0',
+            'radiacion_semaforo'      => 'nullable|string|max:255',
             'radiacion_accion_tomada' => 'nullable|string',
-            'user_id' => 'required|exists:users,id',
-            'abejorros_flores' => 'nullable|integer|min:0',
+            'user_id'                 => 'required|exists:users,id',
+            'abejorros_flores'        => 'nullable|integer|min:0',
             'alerta_opcion'           => 'nullable|array',
             'alerta_opcion.*'         => 'string|in:EPS,ECP',
-
             'analisis_rapido_cumplio' => 'required|string|in:si,no',
             'tipo_analisis_lab'       => 'nullable|string|in:fertilidad,pasta_saturada',
-
             'eps_rapido_no3'          => 'nullable|string|max:50',
             'eps_rapido_k'            => 'nullable|string|max:50',
             'eps_rapido_ca'           => 'nullable|string|max:50',
@@ -244,7 +262,6 @@ class SueloMonitoreoController extends Controller
             'eps_rapido_p'            => 'nullable|string|max:50',
             'eps_rapido_ph'           => 'nullable|string|max:50',
             'eps_rapido_ce'           => 'nullable|string|max:50',
-
             'ecp_rapido_no3'          => 'nullable|string|max:50',
             'ecp_rapido_k'            => 'nullable|string|max:50',
             'ecp_rapido_ca'           => 'nullable|string|max:50',
@@ -252,7 +269,6 @@ class SueloMonitoreoController extends Controller
             'ecp_rapido_p'            => 'nullable|string|max:50',
             'ecp_rapido_ph'           => 'nullable|string|max:50',
             'ecp_rapido_ce'           => 'nullable|string|max:50',
-
             'lab_mo'                  => 'nullable|string|max:50',
             'lab_p_bray'              => 'nullable|string|max:50',
             'lab_k'                   => 'nullable|string|max:50',
@@ -267,7 +283,6 @@ class SueloMonitoreoController extends Controller
             'lab_n_no3'               => 'nullable|string|max:50',
         ]);
 
-        // --- PROCESAMIENTO BIOCLIMÁTICO AUTOMATIZADO ---
         $dpv = null;
         $estatus_general = 'SIN DATOS CLIMA';
 
@@ -278,13 +293,11 @@ class SueloMonitoreoController extends Controller
             $estatus_general = ($dpv >= 0.8 && $dpv <= 1.4) ? 'ÓPTIMO' : 'REVISAR CLIMA';
         }
 
-        // --- PROCESAMIENTO DE ALERTAS DE CONDUCTIVIDAD ELÉCTRICA (CE) ---
         $alertaCeOpcion = null;
         if ($request->filled('ce') && (float) $request->ce > 3.0 && $request->has('alerta_opcion')) {
             $alertaCeOpcion = implode(', ', $request->alerta_opcion);
         }
 
-        // --- CÁLCULO SEMÁFORO DE ABEJORROS ---
         $abejorrosSemaforo = null;
         if ($request->filled('abejorros_flores')) {
             $flores = (int) $request->abejorros_flores;
@@ -297,8 +310,8 @@ class SueloMonitoreoController extends Controller
             }
         }
 
-        // --- INSERCIÓN EN TABLA MADRE (`suelo_monitoreos`) ---
         $datosAGuardar = array_merge($request->all(), [
+            'ciclo_id'           => $cicloActivoId,
             'invernadero'        => $invernaderoFinal,
             'sector'             => $sectorBuscado,
             'user_id'            => $idDuenoReal,
@@ -311,7 +324,6 @@ class SueloMonitoreoController extends Controller
 
         $monitoreo = SueloMonitoreo::create($datosAGuardar);
 
-        // --- INSERCIÓN EN TABLA HIJA RELACIONAL (`suelo_analisis_rapidos`) ---
         if ($request->filled('eps_rapido_no3') || $request->filled('eps_rapido_ce')) {
             SueloAnalisisRapido::create([
                 'suelo_monitoreo_id' => $monitoreo->id,
@@ -340,7 +352,6 @@ class SueloMonitoreoController extends Controller
             ]);
         }
 
-        // --- EVALUAR ALERTA DE TENSIÓMETRO (Menor a 5 o Mayor a 25) ---
         if ($request->filled('lectura_tensiometro')) {
             $valTensiometro = $request->lectura_tensiometro;
             if ($valTensiometro < 5 || $valTensiometro > 25) {
@@ -350,13 +361,16 @@ class SueloMonitoreoController extends Controller
 
         return redirect()->route('suelo.index')->with('status', '¡Monitoreo de Suelo y Análisis guardados con éxito!');
     }
+
     public function edit($id)
     {
         $monitoreo = SueloMonitoreo::with('analisisRapidos')->findOrFail($id);
         $user = auth()->user();
 
-        if (in_array($user->rol, ['administrador', 'admin_general'])) {
-            $sectores = SectorCaracteristica::where('tipo', 'suelo')->get();
+        if ($this->esAdministrador($user->rol)) {
+            $sectores = SectorCaracteristica::where('tipo', 'suelo')
+                ->where('ciclo_id', $monitoreo->ciclo_id)
+                ->get();
         } elseif ($user->rol === 'dueno') {
             $tieneAcceso = SectorCaracteristica::where('user_id', $user->id)
                 ->where('sector', trim((string) $monitoreo->sector))
@@ -371,6 +385,7 @@ class SueloMonitoreoController extends Controller
             }
 
             $sectores = SectorCaracteristica::where('user_id', $user->id)
+                ->where('ciclo_id', $monitoreo->ciclo_id)
                 ->where('tipo', 'suelo')
                 ->get();
         } else {
@@ -389,6 +404,7 @@ class SueloMonitoreoController extends Controller
             $sectores = collect();
             foreach ($asignaciones as $asig) {
                 $encontrado = SectorCaracteristica::where('user_id', $asig->dueno_id)
+                    ->where('ciclo_id', $monitoreo->ciclo_id)
                     ->where('invernadero', trim((string) $asig->invernadero))
                     ->where('sector', trim((string) $asig->sector))
                     ->where('tipo', 'suelo')
@@ -438,52 +454,51 @@ class SueloMonitoreoController extends Controller
         }
 
         $request->validate([
-            'fecha' => 'required|date',
-            'sector' => 'required|string|max:255',
-            'invernadero' => 'nullable|string|max:255',
-            'temperatura' => 'nullable|numeric',
-            'humedad' => 'nullable|numeric',
-            'lectura_tensiometro' => 'nullable|numeric',
-            'tensiometro_estatus' => 'nullable|string|max:100',
-            'ce' => 'nullable|numeric',
-            'ph' => 'nullable|numeric',
-            'radiacion_lectura' => 'nullable|integer|min:0',
-            'radiacion_semaforo' => 'nullable|string|max:255',
+            'fecha'                   => 'required|date',
+            'sector'                  => 'required|string|max:255',
+            'invernadero'             => 'nullable|string|max:255',
+            'temperatura'             => 'nullable|numeric',
+            'humedad'                 => 'nullable|numeric',
+            'lectura_tensiometro'     => 'nullable|numeric',
+            'tensiometro_estatus'     => 'nullable|string|max:100',
+            'ce'                      => 'nullable|numeric',
+            'ph'                      => 'nullable|numeric',
+            'radiacion_lectura'       => 'nullable|integer|min:0',
+            'radiacion_semaforo'      => 'nullable|string|max:255',
             'radiacion_accion_tomada' => 'nullable|string',
-            'abejorros_flores' => 'nullable|integer|min:0',
-            'alerta_opcion' => 'nullable|array',
-            'alerta_opcion.*' => 'string|in:EPS,ECP',
+            'abejorros_flores'        => 'nullable|integer|min:0',
+            'alerta_opcion'           => 'nullable|array',
+            'alerta_opcion.*'         => 'string|in:EPS,ECP',
             'analisis_rapido_cumplio' => 'required|string|in:si,no',
-            'tipo_analisis_lab' => 'nullable|string|in:fertilidad,pasta_saturada',
-            'eps_rapido_no3' => 'nullable|string|max:50',
-            'eps_rapido_k' => 'nullable|string|max:50',
-            'eps_rapido_ca' => 'nullable|string|max:50',
-            'eps_rapido_na' => 'nullable|string|max:50',
-            'eps_rapido_p' => 'nullable|string|max:50',
-            'eps_rapido_ph' => 'nullable|string|max:50',
-            'eps_rapido_ce' => 'nullable|string|max:50',
-            'ecp_rapido_no3' => 'nullable|string|max:50',
-            'ecp_rapido_k' => 'nullable|string|max:50',
-            'ecp_rapido_ca' => 'nullable|string|max:50',
-            'ecp_rapido_na' => 'nullable|string|max:50',
-            'ecp_rapido_p' => 'nullable|string|max:50',
-            'ecp_rapido_ph' => 'nullable|string|max:50',
-            'ecp_rapido_ce' => 'nullable|string|max:50',
-            'lab_mo' => 'nullable|string|max:50',
-            'lab_p_bray' => 'nullable|string|max:50',
-            'lab_k' => 'nullable|string|max:50',
-            'lab_mg' => 'nullable|string|max:50',
-            'lab_na' => 'nullable|string|max:50',
-            'lab_fe' => 'nullable|string|max:50',
-            'lab_zn' => 'nullable|string|max:50',
-            'lab_mn' => 'nullable|string|max:50',
-            'lab_cu' => 'nullable|string|max:50',
-            'lab_b' => 'nullable|string|max:50',
-            'lab_s' => 'nullable|string|max:50',
-            'lab_n_no3' => 'nullable|string|max:50',
+            'tipo_analisis_lab'       => 'nullable|string|in:fertilidad,pasta_saturada',
+            'eps_rapido_no3'          => 'nullable|string|max:50',
+            'eps_rapido_k'            => 'nullable|string|max:50',
+            'eps_rapido_ca'           => 'nullable|string|max:50',
+            'eps_rapido_na'           => 'nullable|string|max:50',
+            'eps_rapido_p'            => 'nullable|string|max:50',
+            'eps_rapido_ph'           => 'nullable|string|max:50',
+            'eps_rapido_ce'           => 'nullable|string|max:50',
+            'ecp_rapido_no3'          => 'nullable|string|max:50',
+            'ecp_rapido_k'            => 'nullable|string|max:50',
+            'ecp_rapido_ca'           => 'nullable|string|max:50',
+            'ecp_rapido_na'           => 'nullable|string|max:50',
+            'ecp_rapido_p'            => 'nullable|string|max:50',
+            'ecp_rapido_ph'           => 'nullable|string|max:50',
+            'ecp_rapido_ce'           => 'nullable|string|max:50',
+            'lab_mo'                  => 'nullable|string|max:50',
+            'lab_p_bray'              => 'nullable|string|max:50',
+            'lab_k'                   => 'nullable|string|max:50',
+            'lab_mg'                  => 'nullable|string|max:50',
+            'lab_na'                  => 'nullable|string|max:50',
+            'lab_fe'                  => 'nullable|string|max:50',
+            'lab_zn'                  => 'nullable|string|max:50',
+            'lab_mn'                  => 'nullable|string|max:50',
+            'lab_cu'                  => 'nullable|string|max:50',
+            'lab_b'                   => 'nullable|string|max:50',
+            'lab_s'                   => 'nullable|string|max:50',
+            'lab_n_no3'               => 'nullable|string|max:50',
         ]);
 
-        // Recálculo de DPV y estatus general
         $dpv = null;
         $estatus_general = 'SIN DATOS CLIMA';
         if ($request->filled('temperatura') && $request->filled('humedad')) {
@@ -493,13 +508,11 @@ class SueloMonitoreoController extends Controller
             $estatus_general = ($dpv >= 0.8 && $dpv <= 1.4) ? 'ÓPTIMO' : 'REVISAR CLIMA';
         }
 
-        // Alertas CE
         $alertaCeOpcion = null;
         if ($request->filled('ce') && (float) $request->ce > 3.0 && $request->has('alerta_opcion')) {
             $alertaCeOpcion = implode(', ', $request->alerta_opcion);
         }
 
-        // Semáforo abejorros
         $abejorrosSemaforo = null;
         if ($request->filled('abejorros_flores')) {
             $flores = (int) $request->abejorros_flores;
@@ -524,7 +537,6 @@ class SueloMonitoreoController extends Controller
             'abejorros_semaforo' => $abejorrosSemaforo,
         ]));
 
-        // Actualizar o eliminar fila EPS
         if ($request->filled('eps_rapido_no3') || $request->filled('eps_rapido_ce')) {
             SueloAnalisisRapido::updateOrCreate(
                 ['suelo_monitoreo_id' => $monitoreo->id, 'tipo_analisis' => 'eps'],
@@ -544,7 +556,6 @@ class SueloMonitoreoController extends Controller
                 ->delete();
         }
 
-        // Actualizar o eliminar fila ECP
         if ($request->filled('ecp_rapido_no3') || $request->filled('ecp_rapido_ce')) {
             SueloAnalisisRapido::updateOrCreate(
                 ['suelo_monitoreo_id' => $monitoreo->id, 'tipo_analisis' => 'ecp'],
@@ -569,7 +580,7 @@ class SueloMonitoreoController extends Controller
 
     public function destroy($id)
     {
-        if (!in_array(auth()->user()->rol, ['administrador', 'admin_general'])) {
+        if (!$this->esAdministrador(auth()->user()->rol)) {
             abort(403, 'Acción no autorizada.');
         }
 

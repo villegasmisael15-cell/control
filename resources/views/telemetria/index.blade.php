@@ -235,7 +235,7 @@
                             <th class="py-3 px-3 font-semibold text-cyan-700">Báscula 1</th>
                             <th class="py-3 px-3 font-semibold text-cyan-700">Báscula 2</th>
                             <th class="py-3 px-3 font-semibold text-amber-600">Suelo (HW-390)</th>
-                            <th class="py-3 px-3 font-semibold text-green-700">Temp. Suelo</th> <!-- NUEVA COLUMNA -->
+                            <th class="py-3 px-3 font-semibold text-green-700">Temp. Suelo</th>
                             <th class="py-3 px-3 font-semibold text-emerald-700">pH</th>
                             <th class="py-3 px-3 font-semibold text-amber-700">EC (mS/cm)</th>
                             <th class="py-3 px-3 font-semibold text-amber-700">TDS (uS/cm)</th>
@@ -252,7 +252,7 @@
                             <td class="py-3.5 px-3 font-bold text-cyan-700">{{ $sensor->peso_bascula_1 !== null ? $sensor->peso_bascula_1 . ' kg' : '--' }}</td>
                             <td class="py-3.5 px-3 font-bold text-cyan-700">{{ $sensor->peso_bascula_2 !== null ? $sensor->peso_bascula_2 . ' kg' : '--' }}</td>
                             <td class="py-3.5 px-3 font-medium text-amber-600">{{ $sensor->he390_valor !== null ? $sensor->he390_valor . ' %' : '--' }}</td>
-                            <td class="py-3.5 px-3 font-medium text-green-700">{{ $sensor->temp_ds18b20 !== null ? $sensor->temp_ds18b20 . ' °C' : '--' }}</td> <!-- NUEVA CELDA -->
+                            <td class="py-3.5 px-3 font-medium text-green-700">{{ $sensor->temp_ds18b20 !== null ? $sensor->temp_ds18b20 . ' °C' : '--' }}</td>
                             <td class="py-3.5 px-3 font-semibold text-emerald-700">{{ $sensor->ph_valor !== null ? $sensor->ph_valor : '--' }}</td>
                             <td class="py-3.5 px-3 font-semibold text-amber-700">{{ $sensor->tds_valor !== null ? $sensor->tds_valor . ' mS/cm' : '--' }}</td>
                             <td class="py-3.5 px-3 font-semibold text-amber-700">{{ $sensor->tds_valor !== null ? ($sensor->tds_valor * 1000) . ' uS/cm' : '--' }}</td>
@@ -274,7 +274,8 @@
                 </table>
             </div>
         </div>
-<!-- ================= SECCIÓN 3: INVERNADERO 3 ================= -->
+
+        <!-- ================= SECCIÓN 3: INVERNADERO 3 ================= -->
         <div class="bg-white rounded-xl shadow-md border border-gray-200 overflow-hidden mb-6">
             <div class="p-4 sm:p-6 border-b border-gray-200 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 bg-gray-50/50">
                 <div class="flex flex-wrap items-center gap-2">
@@ -468,30 +469,47 @@
         let ultimoIdElectro = null;
 
         function verificarYActualizarTelemetria() {
-            fetch("{{ route('telemetria.envivo') }}")
-                .then(response => response.json())
-                .then(data => {
-                    if (data.invernadero1.ultimo_id !== ultimoIdInv1) {
-                        ultimoIdInv1 = data.invernadero1.ultimo_id;
-                        actualizarTablaInv1(data.invernadero1.datos);
-                    }
-                    if (data.invernadero2.ultimo_id !== ultimoIdInv2) {
-                        ultimoIdInv2 = data.invernadero2.ultimo_id;
-                        actualizarTablaInv2(data.invernadero2.datos);
-                    }
-                    if (data.invernadero3.ultimo_id !== ultimoIdInv3) {
-                        ultimoIdInv3 = data.invernadero3.ultimo_id;
-                        actualizarTablaInv3(data.invernadero3.datos);
-                    }
-                    if (data.electrovalvulas && data.electrovalvulas.ultimo_id !== ultimoIdElectro) {
-                        ultimoIdElectro = data.electrovalvulas.ultimo_id;
-                        actualizarTablaElectrovalvulas(data.electrovalvulas.datos);
-                    }
+            if (document.hidden) return;
 
-                    // Actualizar alertas activas en vivo
-                    renderizarAlertas(data.alertas || []);
-                })
-                .catch(error => console.error('Error al verificar datos en vivo:', error));
+            fetch("{{ route('telemetria.envivo') }}", {
+                method: 'GET',
+                cache: 'no-store',
+                headers: {
+                    'Accept': 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest'
+                }
+            })
+            .then(response => {
+                if (response.redirected || !response.ok) {
+                    window.location.reload();
+                    return null;
+                }
+                return response.json();
+            })
+            .then(data => {
+                if (!data) return;
+
+                if (data.invernadero1.ultimo_id !== ultimoIdInv1) {
+                    ultimoIdInv1 = data.invernadero1.ultimo_id;
+                    actualizarTablaInv1(data.invernadero1.datos);
+                }
+                if (data.invernadero2.ultimo_id !== ultimoIdInv2) {
+                    ultimoIdInv2 = data.invernadero2.ultimo_id;
+                    actualizarTablaInv2(data.invernadero2.datos);
+                }
+                if (data.invernadero3.ultimo_id !== ultimoIdInv3) {
+                    ultimoIdInv3 = data.invernadero3.ultimo_id;
+                    actualizarTablaInv3(data.invernadero3.datos);
+                }
+                if (data.electrovalvulas && data.electrovalvulas.ultimo_id !== ultimoIdElectro) {
+                    ultimoIdElectro = data.electrovalvulas.ultimo_id;
+                    actualizarTablaElectrovalvulas(data.electrovalvulas.datos);
+                }
+
+                // Actualizar alertas activas en vivo
+                renderizarAlertas(data.alertas || []);
+            })
+            .catch(error => console.error('Error al verificar datos en vivo:', error));
         }
 
         function formatearFecha(fechaStr) {
@@ -641,7 +659,7 @@
             tbody.innerHTML = html;
         }
 
-       function renderizarAlertas(alertas) {
+        function renderizarAlertas(alertas) {
             const contenedor = document.getElementById('contenedor-alertas');
             if (!contenedor) return;
 
@@ -685,6 +703,18 @@
             })
             .catch(err => console.error('Error al aceptar alerta:', err));
         }
+
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden) {
+                verificarYActualizarTelemetria();
+            }
+        });
+
+        window.addEventListener('pageshow', (event) => {
+            if (event.persisted) {
+                verificarYActualizarTelemetria();
+            }
+        });
 
         // Consultar cada 5 segundos de forma independiente
         setInterval(verificarYActualizarTelemetria, 5000);

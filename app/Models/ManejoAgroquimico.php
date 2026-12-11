@@ -12,6 +12,7 @@ class ManejoAgroquimico extends Model
     protected $table = 'manejo_agroquimicos';
 
     protected $fillable = [
+        'ciclo_id',
         'bitacora_id',
         'fecha_aplicacion',
         'aplicacion',

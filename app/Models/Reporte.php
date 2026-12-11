@@ -9,11 +9,10 @@ class Reporte extends Model
 {
     use HasFactory;
 
-    // Nombre de la tabla asignada en la migración
     protected $table = 'reportes';
 
-    // Campos habilitados para llenado/actualización
     protected $fillable = [
+        'ciclo_id',
         'user_id',
         'sector',
         'total_kg',
@@ -25,9 +24,6 @@ class Reporte extends Model
         'observaciones',
     ];
 
-    /**
-     * Relación: Un reporte pertenece a un Operador (Usuario)
-     */
     public function operador()
     {
         return $this->belongsTo(User::class, 'user_id');

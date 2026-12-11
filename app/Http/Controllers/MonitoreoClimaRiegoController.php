@@ -2,25 +2,38 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Ciclo;
 use App\Models\MonitoreoClimaRiego;
+use App\Models\OperadorSector;
+use App\Models\SectorCaracteristica;
 use App\Models\User;
+use App\Models\SueloMonitoreo;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use App\Exports\ReporteMonitoreoExport;
 use Maatwebsite\Excel\Facades\Excel;
-use App\Models\SectorCaracteristica;
-use App\Models\OperadorSector;
 
 class MonitoreoClimaRiegoController extends Controller
 {
+    private function esAdministrador(?string $rol): bool
+    {
+        return in_array($rol, ['administrador', 'admin_general'], true)
+            || str_contains((string) $rol, 'administrador');
+    }
+
     public function index(Request $request)
     {
         $query = MonitoreoClimaRiego::with('user')->orderBy('fecha', 'desc');
         $user = auth()->user();
+        $esAdmin = $this->esAdministrador($user->rol);
+        $cicloActivoId = Ciclo::activoId();
 
-        if (in_array($user->rol, ['administrador', 'admin_general'])) {
+        if (!$esAdmin) {
+            $query->where('ciclo_id', $cicloActivoId);
+        }
 
-            // 1. ADMINISTRADORES: Ven todos los registros de todos los dueños
+        if ($esAdmin) {
+            // 1. ADMINISTRADORES: Ven todos los registros de todos los dueños y ciclos
             if ($request->filled('buscar_termino')) {
                 $termino = $request->input('buscar_termino');
                 $query->where(function ($q) use ($termino) {
@@ -32,16 +45,15 @@ class MonitoreoClimaRiegoController extends Controller
                 });
             }
         } elseif ($user->rol === 'dueno') {
-
-            // 2. DUEÑO: Ve ÚNICAMENTE los registros cuyo user_id sea SU PROPIO ID
+            // 2. DUEÑO: Ve ÚNICAMENTE los registros del ciclo activo cuyo user_id sea SU PROPIO ID
             $sectoresDueño = SectorCaracteristica::where('user_id', $user->id)
+                ->where('ciclo_id', $cicloActivoId)
                 ->get()
                 ->map(fn($item) => ['invernadero' => trim($item->invernadero), 'sector' => trim($item->sector)]);
 
             if ($sectoresDueño->isEmpty()) {
                 $query->whereRaw('1 = 0');
             } else {
-                // CONDICIÓN CLAVE: Amarramos que la medición pertenezca estrictamente a este dueño
                 $query->where('user_id', $user->id)
                     ->where(function ($q) use ($sectoresDueño) {
                         foreach ($sectoresDueño as $par) {
@@ -53,14 +65,12 @@ class MonitoreoClimaRiegoController extends Controller
                     });
             }
         } elseif (str_contains($user->rol, 'operador')) {
-
-            // 3. OPERADOR: Obtenemos directamente las asignaciones con su dueño, invernadero y sector
+            // 3. OPERADOR: Obtenemos las asignaciones con su dueño, invernadero y sector en el ciclo activo
             $asignacionesOperador = OperadorSector::where('user_id', $user->id)->get();
 
             if ($asignacionesOperador->isEmpty()) {
-                $query->whereRaw('1 = 0'); // Si no tiene sectores asignados, no muestra nada
+                $query->whereRaw('1 = 0');
             } else {
-                // Filtramos por la combinación exacta: dueno_id + invernadero + sector
                 $query->where(function ($q) use ($asignacionesOperador) {
                     foreach ($asignacionesOperador as $asig) {
                         $q->orWhere(function ($sub) use ($asig) {
@@ -112,46 +122,51 @@ class MonitoreoClimaRiegoController extends Controller
 
         return view('monitoreo.index', compact('monitoreos'));
     }
-    public function create()
-{
-    $user = auth()->user();
 
-    if (in_array($user->rol, ['administrador', 'admin_general'])) {
-        // Administradores: Todos los sectores que sean de hidroponía
-        $sectores = SectorCaracteristica::where('tipo', 'hidroponia')->get();
-    } elseif ($user->rol === 'dueno') {
-        // Dueños: Sus propios sectores que sean de hidroponía
-        $sectores = SectorCaracteristica::where('user_id', $user->id)
-            ->where('tipo', 'hidroponia')
-            ->get();
-    } else {
-        // Operador: Carga exclusivamente los sectores asignados que sean de hidroponía
-        $asignaciones = OperadorSector::where('user_id', $user->id)->get();
-        $sectores = collect();
-        
-        foreach ($asignaciones as $asig) {
-            $encontrado = SectorCaracteristica::where('user_id', $asig->dueno_id)
-                ->where('invernadero', trim($asig->invernadero))
-                ->where('sector', trim($asig->sector))
-                ->where('tipo', 'hidroponia') // <-- Filtro agregado aquí también
-                ->first();
-                
-            if ($encontrado) {
-                $sectores->push($encontrado);
+    public function create()
+    {
+        $user = auth()->user();
+        $esAdmin = $this->esAdministrador($user->rol);
+        $cicloActivoId = Ciclo::activoId();
+
+        if ($esAdmin) {
+            $sectores = SectorCaracteristica::where('tipo', 'hidroponia')
+                ->where('ciclo_id', $cicloActivoId)
+                ->get();
+        } elseif ($user->rol === 'dueno') {
+            $sectores = SectorCaracteristica::where('user_id', $user->id)
+                ->where('ciclo_id', $cicloActivoId)
+                ->where('tipo', 'hidroponia')
+                ->get();
+        } else {
+            $asignaciones = OperadorSector::where('user_id', $user->id)->get();
+            $sectores = collect();
+
+            foreach ($asignaciones as $asig) {
+                $encontrado = SectorCaracteristica::where('user_id', $asig->dueno_id)
+                    ->where('ciclo_id', $cicloActivoId)
+                    ->where('invernadero', trim($asig->invernadero))
+                    ->where('sector', trim($asig->sector))
+                    ->where('tipo', 'hidroponia')
+                    ->first();
+
+                if ($encontrado) {
+                    $sectores->push($encontrado);
+                }
             }
         }
+
+        return view('monitoreo.create', compact('sectores'));
     }
 
-    return view('monitoreo.create', compact('sectores'));
-}
     public function store(Request $request)
     {
         try {
             $user = auth()->user();
+            $cicloActivoId = Ciclo::activoId();
             $sectorBuscado = trim($request->input('sector'));
             $invernaderoBuscado = trim($request->input('invernadero'));
 
-            // VALIDACIÓN ESTRICTA PARA OPERADOR: Debe pertenecer obligatoriamente a sus sectores elegidos
             if ($user->rol === 'operador') {
                 $tienePermiso = OperadorSector::where('user_id', $user->id)
                     ->where('invernadero', $invernaderoBuscado)
@@ -178,10 +193,12 @@ class MonitoreoClimaRiegoController extends Controller
 
             $request->merge([
                 'radiacion_hora' => now()->format('H:i:s'),
-                'user_id'        => $idDuenoReal
+                'user_id'        => $idDuenoReal,
+                'ciclo_id'       => $cicloActivoId,
             ]);
 
             $request->validate([
+                'ciclo_id'                => 'required|integer|exists:ciclos,id',
                 'fecha'                   => 'required|date',
                 'sector'                  => 'required|string|max:255',
                 'invernadero'             => 'required|string|max:255',
@@ -206,6 +223,7 @@ class MonitoreoClimaRiegoController extends Controller
             if (!is_null($volRiego)) {
                 $caracteristica = SectorCaracteristica::where('sector', $request->sector)
                     ->where('invernadero', $request->invernadero)
+                    ->where('ciclo_id', $cicloActivoId)
                     ->first();
                 $macetas = $caracteristica ? $caracteristica->macetas_por_gotero : 1;
                 if ($macetas > 0) {
@@ -221,7 +239,6 @@ class MonitoreoClimaRiegoController extends Controller
                 $hum = $request->humedad;
                 $dpv = round((0.61078 * exp((17.27 * $temp) / ($temp + 237.3))) * (1 - $hum / 100), 2);
 
-                // Lógica de los 5 estados de DPV
                 if ($dpv < 0.4) {
                     $estatus_general = 'MUY BAJO';
                 } elseif ($dpv >= 0.4 && $dpv <= 0.8) {
@@ -268,25 +285,24 @@ class MonitoreoClimaRiegoController extends Controller
             }
 
             $datosAGuardar = array_merge($request->all(), [
-                'dpv' => $dpv,
-                'porcentaje_drenaje' => $porcentaje_drenaje,
-                'diferencia_ce' => $diferencia_ce,
-                'diferencia_ph' => $diferencia_ph,
-                'porcentaje_caida_nocturna' => $porcentaje_caida_nocturna,
-                'estatus_general' => $estatus_general,
-                'vol_riego_entrada' => $volRiego,
-                'abejorros_flores' => $request->abejorros_flores,
-                'abejorros_semaforo' => $abejorrosSemaforo,
+                'ciclo_id'                   => $cicloActivoId,
+                'dpv'                        => $dpv,
+                'porcentaje_drenaje'         => $porcentaje_drenaje,
+                'diferencia_ce'              => $diferencia_ce,
+                'diferencia_ph'              => $diferencia_ph,
+                'porcentaje_caida_nocturna'  => $porcentaje_caida_nocturna,
+                'estatus_general'            => $estatus_general,
+                'vol_riego_entrada'          => $volRiego,
+                'abejorros_flores'           => $request->abejorros_flores,
+                'abejorros_semaforo'         => $abejorrosSemaforo,
             ]);
 
             MonitoreoClimaRiego::create($datosAGuardar);
 
-            // Evaluar alerta de drenaje exclusiva para administrador
             if (!is_null($porcentaje_drenaje) && ($porcentaje_drenaje < 10 || $porcentaje_drenaje > 35)) {
                 $this->enviarAlertaAdministradores($request->invernadero, $request->sector, $porcentaje_drenaje, 'drenaje', $idDuenoReal);
             }
 
-            // Evaluar alerta de temperatura
             if ($request->filled('temperatura')) {
                 $tempVal = $request->temperatura;
                 if ($tempVal > 35 || $tempVal < 4) {
@@ -333,6 +349,7 @@ class MonitoreoClimaRiegoController extends Controller
         $caracteristicas = SectorCaracteristica::where('user_id', $monitoreo->user_id)
             ->where('invernadero', $monitoreo->invernadero)
             ->where('sector', $monitoreo->sector)
+            ->where('ciclo_id', $monitoreo->ciclo_id)
             ->first();
 
         return view('monitoreo.show', compact('monitoreo', 'caracteristicas'));
@@ -343,10 +360,12 @@ class MonitoreoClimaRiegoController extends Controller
         $monitoreo = MonitoreoClimaRiego::findOrFail($id);
         $user = auth()->user();
 
-        if (in_array($user->rol, ['administrador', 'admin_general'])) {
-            $sectores = SectorCaracteristica::all();
+        if ($this->esAdministrador($user->rol)) {
+            $sectores = SectorCaracteristica::where('ciclo_id', $monitoreo->ciclo_id)->get();
         } elseif ($user->rol === 'dueno') {
-            $sectores = SectorCaracteristica::where('user_id', $user->id)->get();
+            $sectores = SectorCaracteristica::where('user_id', $user->id)
+                ->where('ciclo_id', $monitoreo->ciclo_id)
+                ->get();
         } else {
             $tieneAcceso = OperadorSector::where('user_id', $user->id)
                 ->where('invernadero', $monitoreo->invernadero)
@@ -356,11 +375,11 @@ class MonitoreoClimaRiegoController extends Controller
             if (!$tieneAcceso) {
                 abort(403, 'No tienes permiso para editar este registro.');
             }
-            // El operador solo puede elegir entre los sectores que tiene asignados en su perfil
             $asignaciones = OperadorSector::where('user_id', $user->id)->get();
             $sectores = collect();
             foreach ($asignaciones as $asig) {
                 $encontrado = SectorCaracteristica::where('user_id', $asig->dueno_id)
+                    ->where('ciclo_id', $monitoreo->ciclo_id)
                     ->where('invernadero', trim($asig->invernadero))
                     ->where('sector', trim($asig->sector))
                     ->first();
@@ -422,6 +441,7 @@ class MonitoreoClimaRiegoController extends Controller
         if (!is_null($volRiego)) {
             $caracteristica = SectorCaracteristica::where('sector', $request->sector)
                 ->where('invernadero', $request->invernadero)
+                ->where('ciclo_id', $monitoreo->ciclo_id)
                 ->first();
             $macetas = $caracteristica ? $caracteristica->macetas_por_gotero : 1;
             if ($macetas > 0) {
@@ -437,7 +457,6 @@ class MonitoreoClimaRiegoController extends Controller
             $hum = $request->humedad;
             $dpv = round((0.61078 * exp((17.27 * $temp) / ($temp + 237.3))) * (1 - $hum / 100), 2);
 
-            // Lógica de los 5 estados de DPV
             if ($dpv < 0.4) {
                 $estatus_general = 'MUY BAJO';
             } elseif ($dpv >= 0.4 && $dpv <= 0.8) {
@@ -511,7 +530,7 @@ class MonitoreoClimaRiegoController extends Controller
 
     public function destroy($id)
     {
-        if (!in_array(auth()->user()->rol, ['administrador', 'admin_general'])) {
+        if (!$this->esAdministrador(auth()->user()->rol)) {
             abort(403, 'Acción no autorizada.');
         }
 
@@ -523,58 +542,65 @@ class MonitoreoClimaRiegoController extends Controller
 
     public function graficas(Request $request)
     {
-        // 0. Determinamos qué módulo se quiere ver: 'hidroponia' o 'suelo'
         $modulo = $request->input('modulo', 'hidroponia');
         $user = auth()->user();
+        $esAdmin = $this->esAdministrador($user->rol);
+        $cicloActivoId = Ciclo::activoId();
 
-        // 1. Datos comunes para alimentar los selectores (Dueños, Invernaderos, Sectores)
         $dueños = User::whereIn('rol', ['dueno', 'administrador', 'admin_general'])->orderBy('name')->get();
 
         $invernaderos = [];
         if ($request->filled('dueno_id')) {
-            $invernaderos = SectorCaracteristica::where('user_id', $request->dueno_id)
-                ->whereNotNull('invernadero')
-                ->distinct()
-                ->pluck('invernadero');
+            $invQuery = SectorCaracteristica::where('user_id', $request->dueno_id)
+                ->whereNotNull('invernadero');
+            if (!$esAdmin) {
+                $invQuery->where('ciclo_id', $cicloActivoId);
+            }
+            $invernaderos = $invQuery->distinct()->pluck('invernadero');
         }
 
         $sectores = [];
         if ($request->filled('dueno_id') && $request->filled('invernadero')) {
-            $sectores = SectorCaracteristica::where('user_id', $request->dueno_id)
+            $secQuery = SectorCaracteristica::where('user_id', $request->dueno_id)
                 ->where('invernadero', $request->invernadero)
-                ->whereNotNull('sector')
-                ->distinct()
-                ->pluck('sector');
+                ->whereNotNull('sector');
+            if (!$esAdmin) {
+                $secQuery->where('ciclo_id', $cicloActivoId);
+            }
+            $sectores = $secQuery->distinct()->pluck('sector');
         }
 
         if ($modulo === 'suelo') {
-            // --- MÓDULO DE SUELO ---
-            $query = \App\Models\SueloMonitoreo::query();
+            $query = SueloMonitoreo::query();
 
-            // Control de accesos de suelo por rol
+            if (!$esAdmin) {
+                $query->where('ciclo_id', $cicloActivoId);
+            }
+
             if ($user->rol === 'operador') {
                 $sectoresOperador = OperadorSector::where('user_id', $user->id)
                     ->pluck('sector')->map(fn($item) => trim($item))->toArray();
                 $query->whereIn('sector', $sectoresOperador);
             } elseif ($user->rol === 'dueno') {
                 $sectoresDueño = SectorCaracteristica::where('user_id', $user->id)
+                    ->where('ciclo_id', $cicloActivoId)
                     ->pluck('sector')->map(fn($item) => trim($item))->toArray();
                 $query->whereIn('sector', $sectoresDueño);
             } else {
-                // Filtros en cascada para Administradores / Admin General
                 if ($request->filled('dueno_id')) {
-                    $sectoresDelDueno = SectorCaracteristica::where('user_id', $request->dueno_id)
-                        ->pluck('sector')->map(fn($item) => trim($item))->toArray();
+                    $duenoSecQuery = SectorCaracteristica::where('user_id', $request->dueno_id);
+                    if (!$esAdmin) {
+                        $duenoSecQuery->where('ciclo_id', $cicloActivoId);
+                    }
+                    $sectoresDelDueno = $duenoSecQuery->pluck('sector')->map(fn($item) => trim($item))->toArray();
                     $query->whereIn('sector', $sectoresDelDueno);
                 }
             }
 
-            // Filtrar por el sector seleccionado en el desplegable
             if ($request->filled('buscar_sector')) {
                 $query->where('sector', $request->input('buscar_sector'));
             }
 
-            // Filtro por mes o últimos 15 registros
             if ($request->filled('mes')) {
                 $mesInput = $request->input('mes');
                 $query->whereYear('fecha', '=', substr($mesInput, 0, 4))
@@ -584,7 +610,6 @@ class MonitoreoClimaRiegoController extends Controller
                 $historico = $query->orderBy('fecha', 'desc')->take(15)->get()->reverse();
             }
 
-            // Extracción de variables específicas para las gráficas de Suelo
             $fechas      = $historico->pluck('fecha')->map(fn($f) => Carbon::parse($f)->format('d/m'))->toArray();
             $dpv         = $historico->pluck('dpv')->map(fn($val) => is_numeric($val) ? floatval($val) : 0)->toArray();
             $tensiometro = $historico->pluck('lectura_tensiometro')->map(fn($val) => is_numeric($val) ? floatval($val) : 0)->toArray();
@@ -592,9 +617,11 @@ class MonitoreoClimaRiegoController extends Controller
             $ce          = $historico->pluck('ce')->map(fn($val) => is_numeric($val) ? floatval($val) : 0)->toArray();
             $ph          = $historico->pluck('ph')->map(fn($val) => is_numeric($val) ? floatval($val) : 0)->toArray();
 
-            // Meses disponibles específicos de la tabla de Suelo
-            $mesesDisponibles = \App\Models\SueloMonitoreo::whereNotNull('fecha')
-                ->selectRaw('DATE_FORMAT(fecha, "%Y-%m") as anio_mes')
+            $mesesQuery = SueloMonitoreo::whereNotNull('fecha');
+            if (!$esAdmin) {
+                $mesesQuery->where('ciclo_id', $cicloActivoId);
+            }
+            $mesesDisponibles = $mesesQuery->selectRaw('DATE_FORMAT(fecha, "%Y-%m") as anio_mes')
                 ->distinct()
                 ->orderBy('anio_mes', 'desc')
                 ->pluck('anio_mes');
@@ -613,10 +640,12 @@ class MonitoreoClimaRiegoController extends Controller
                 'mesesDisponibles'
             ));
         } else {
-            // --- MÓDULO DE HIDROPONÍA ---
             $query = MonitoreoClimaRiego::query();
 
-            // 1. Control de accesos por rol
+            if (!$esAdmin) {
+                $query->where('ciclo_id', $cicloActivoId);
+            }
+
             if ($user->rol === 'operador') {
                 $sectoresOperador = OperadorSector::where('user_id', $user->id)
                     ->get()
@@ -635,6 +664,7 @@ class MonitoreoClimaRiegoController extends Controller
                 });
             } elseif ($user->rol === 'dueno') {
                 $sectoresDueño = SectorCaracteristica::where('user_id', $user->id)
+                    ->where('ciclo_id', $cicloActivoId)
                     ->get()
                     ->map(fn($item) => ['invernadero' => trim($item->invernadero), 'sector' => trim($item->sector)]);
 
@@ -650,10 +680,12 @@ class MonitoreoClimaRiegoController extends Controller
                     }
                 });
             } else {
-                // Filtros en cascada para Administradores / Admin General
                 if ($request->filled('dueno_id')) {
-                    $sectoresDelDueno = SectorCaracteristica::where('user_id', $request->dueno_id)
-                        ->get()
+                    $duenoSecQuery = SectorCaracteristica::where('user_id', $request->dueno_id);
+                    if (!$esAdmin) {
+                        $duenoSecQuery->where('ciclo_id', $cicloActivoId);
+                    }
+                    $sectoresDelDueno = $duenoSecQuery->get()
                         ->map(fn($item) => ['invernadero' => trim($item->invernadero), 'sector' => trim($item->sector)]);
 
                     $query->where(function ($q) use ($sectoresDelDueno) {
@@ -678,9 +710,8 @@ class MonitoreoClimaRiegoController extends Controller
                 }
             }
 
-            // 2. Filtro por mes o últimos 15 registros
             if ($request->filled('mes')) {
-                $mesInput = $request->input('mes'); // Formato esperado: "YYYY-MM"
+                $mesInput = $request->input('mes');
                 $query->whereYear('fecha', '=', substr($mesInput, 0, 4))
                     ->whereMonth('fecha', '=', substr($mesInput, 5, 2));
 
@@ -691,7 +722,6 @@ class MonitoreoClimaRiegoController extends Controller
 
             $historico = $historicoReciente;
 
-            // 3. Extracción de variables para las gráficas
             $fechas  = $historico->pluck('fecha')->map(fn($f) => Carbon::parse($f)->format('d/m'))->toArray();
             $dpv     = $historico->pluck('dpv')->map(fn($val) => is_numeric($val) ? floatval($val) : 0)->toArray();
             $drenaje = $historico->pluck('porcentaje_drenaje')->map(fn($val) => is_numeric($val) ? floatval($val) : 0)->toArray();
@@ -703,9 +733,11 @@ class MonitoreoClimaRiegoController extends Controller
             $phSalida  = $historico->pluck('ph_salida')->map(fn($val) => is_numeric($val) ? floatval($val) : 0)->toArray();
             $difPh     = $historico->pluck('diferencia_ph')->map(fn($val) => is_numeric($val) ? floatval($val) : 0)->toArray();
 
-            // Meses disponibles específicos de Hidroponía
-            $mesesDisponibles = MonitoreoClimaRiego::whereNotNull('fecha')
-                ->selectRaw('DATE_FORMAT(fecha, "%Y-%m") as anio_mes')
+            $mesesQuery = MonitoreoClimaRiego::whereNotNull('fecha');
+            if (!$esAdmin) {
+                $mesesQuery->where('ciclo_id', $cicloActivoId);
+            }
+            $mesesDisponibles = $mesesQuery->selectRaw('DATE_FORMAT(fecha, "%Y-%m") as anio_mes')
                 ->distinct()
                 ->orderBy('anio_mes', 'desc')
                 ->pluck('anio_mes');
@@ -730,7 +762,50 @@ class MonitoreoClimaRiegoController extends Controller
         }
     }
 
+   public function exportarExcel($id)
+    {
+        $monitoreo = MonitoreoClimaRiego::with('user')->findOrFail($id);
+        $user = auth()->user();
+        $esAdmin = $this->esAdministrador($user->rol);
+        $cicloActivoId = Ciclo::activoId();
 
+        if (!$esAdmin && (int) $monitoreo->ciclo_id !== (int) $cicloActivoId) {
+            abort(403, 'El registro no pertenece al ciclo activo.');
+        }
+
+        $sectorLimpio = trim((string) $monitoreo->sector);
+        $invernaderoLimpio = trim((string) $monitoreo->invernadero);
+
+        $caracteristicas = SectorCaracteristica::whereRaw('LOWER(TRIM(sector)) = ?', [mb_strtolower($sectorLimpio)])
+            ->when($invernaderoLimpio !== '', function ($q) use ($invernaderoLimpio) {
+                $q->whereRaw('LOWER(TRIM(invernadero)) = ?', [mb_strtolower($invernaderoLimpio)]);
+            })
+            ->where('tipo', 'hidroponia')
+            ->when($monitoreo->ciclo_id, function ($q) use ($monitoreo) {
+                $q->where('ciclo_id', $monitoreo->ciclo_id);
+            })
+            ->first();
+
+        if (!$caracteristicas) {
+            $caracteristicas = SectorCaracteristica::whereRaw('LOWER(TRIM(sector)) = ?', [mb_strtolower($sectorLimpio)])
+                ->when($invernaderoLimpio !== '', function ($q) use ($invernaderoLimpio) {
+                    $q->whereRaw('LOWER(TRIM(invernadero)) = ?', [mb_strtolower($invernaderoLimpio)]);
+                })
+                ->where('tipo', 'hidroponia')
+                ->orderByDesc('id')
+                ->first();
+        }
+
+        $operadorDueno = $monitoreo->user->name ?? 'Sin asignar';
+
+        $nombreArchivo = 'Bitacora-Hidroponica-' . preg_replace('/[^A-Za-z0-9_-]/', '_', $sectorLimpio) . '-' . $monitoreo->fecha . '.xlsx';
+
+        return Excel::download(
+            new ReporteMonitoreoExport($monitoreo, $caracteristicas, $operadorDueno),
+            $nombreArchivo
+        );
+    }
+    
     private function enviarAlertaAdministradores($invernadero, $sector, $valor, $tipo = 'drenaje', $duenoId = null)
     {
         $admins = User::where('rol', 'administrador')
@@ -739,7 +814,6 @@ class MonitoreoClimaRiegoController extends Controller
 
         $projectId = "unitasrubraalertas";
 
-        // Obtener el nombre del dueño del sector/invernadero
         $duenoNombre = 'No asignado';
         if ($duenoId) {
             $dueno = User::find($duenoId);
@@ -748,7 +822,7 @@ class MonitoreoClimaRiegoController extends Controller
             }
         }
 
-        $ubicacion = "Dueño: " . $duenoNombre . " | Invernadero: " . ($invernadero ?? 'General')." | — " .$sector;
+        $ubicacion = "Dueño: " . $duenoNombre . " | Invernadero: " . ($invernadero ?? 'General') . " | — " . $sector;
 
         if ($tipo === 'temperatura') {
             $titulo = '⚠️ Alerta de Temperatura Crítica';

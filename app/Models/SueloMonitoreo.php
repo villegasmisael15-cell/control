@@ -9,11 +9,10 @@ class SueloMonitoreo extends Model
 {
     use HasFactory;
 
-    // Indicamos explícitamente el nombre de la tabla de la base de datos
     protected $table = 'suelo_monitoreos';
 
-    // Habilitamos los campos para poder usar SueloMonitoreo::create() de forma segura
     protected $fillable = [
+        'ciclo_id',
         'fecha',
         'invernadero',
         'sector',
@@ -30,11 +29,7 @@ class SueloMonitoreo extends Model
         'radiacion_lectura',
         'radiacion_semaforo',
         'radiacion_accion_tomada',
-        
-        // Control de Alerta CE
         'alerta_ce_opcion',
-
-        // Análisis Rápido
         'analisis_rapido_cumplio',
         'rapido_no3',
         'rapido_k',
@@ -43,8 +38,6 @@ class SueloMonitoreo extends Model
         'rapido_p',
         'rapido_ph',
         'rapido_ce',
-
-        // Análisis de Laboratorio
         'lab_mo',
         'lab_p_bray',
         'lab_k',
@@ -62,17 +55,11 @@ class SueloMonitoreo extends Model
         'abejorros_semaforo',
     ];
 
-    /**
-     * Relación con el usuario/operador que realiza el registro.
-     */
     public function user()
     {
         return $this->belongsTo(User::class, 'user_id');
     }
 
-    /**
-     * Relación uno a muchos con los renglones dinámicos de Análisis Rápidos (EPS / ECP).
-     */
     public function analisisRapidos()
     {
         return $this->hasMany(SueloAnalisisRapido::class, 'suelo_monitoreo_id');

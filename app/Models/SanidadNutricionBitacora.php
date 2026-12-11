@@ -12,6 +12,7 @@ class SanidadNutricionBitacora extends Model
     protected $table = 'sanidad_nutricion_bitacoras';
 
     protected $fillable = [
+        'ciclo_id',
         'fecha',
         'sector',
         'operador_id',
@@ -20,7 +21,7 @@ class SanidadNutricionBitacora extends Model
     /**
      * Relación con el operador que genera la bitácora.
      */
-   public function operador()
+    public function operador()
     {
         return $this->belongsTo(User::class, 'operador_id');
     }

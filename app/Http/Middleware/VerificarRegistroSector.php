@@ -2,9 +2,10 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\Ciclo;
+use App\Models\SectorCaracteristica;
 use Closure;
 use Illuminate\Http\Request;
-use App\Models\SectorCaracteristica;
 use Symfony\Component\HttpFoundation\Response;
 
 class VerificarRegistroSector
@@ -15,7 +16,7 @@ class VerificarRegistroSector
             return $next($request);
         }
 
-        if ($request->is('sectores/configurar-inicial*')) {
+        if ($request->is('sectores/configurar-inicial*') || $request->routeIs('logout')) {
             return $next($request);
         }
 
@@ -25,14 +26,16 @@ class VerificarRegistroSector
             return $next($request);
         }
 
-        // Buscamos si el operador tiene algún sector registrado cuya variedad esté pendiente (null o vacía)
+        $cicloActivoId = Ciclo::activoId();
+
+        // Buscamos en el ciclo activo si el usuario tiene algún sector cuya variedad esté pendiente (null o vacía)
         $pendiente = SectorCaracteristica::where('user_id', $user->id)
-            ->where(function($query) {
+            ->where('ciclo_id', $cicloActivoId)
+            ->where(function ($query) {
                 $query->whereNull('variedad')->orWhere('variedad', '');
             })
             ->first();
 
-        // Si encuentra un registro pendiente, lo mandamos obligatoriamente a configurar
         if ($pendiente) {
             return redirect('/sectores/configurar-inicial')
                 ->with('sector_pendiente', $pendiente->sector);

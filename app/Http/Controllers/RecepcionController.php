@@ -2,60 +2,85 @@
 
 namespace App\Http\Controllers;
 
-use Illuminate\Http\Request;
-use App\Models\User;
-use App\Models\RecepcionNacional;
-use App\Models\RecepcionExportacion;
-use Illuminate\Http\RedirectResponse;
+use App\Models\Ciclo;
 use App\Models\ControlCondensacion;
+use App\Models\RecepcionExportacion;
+use App\Models\RecepcionNacional;
 use App\Models\SectorCaracteristica;
+use App\Models\User;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 
 class RecepcionController extends Controller
 {
+    private function esAdministrador(?string $rol): bool
+    {
+        return in_array($rol, ['administrador', 'admin_general'], true)
+            || str_contains((string) $rol, 'administrador');
+    }
+
     /**
-     * Muestra la pantalla principal con las tablas filtradas por semana y restricciones de dueño.
+     * Muestra la pantalla principal con las tablas filtradas por semana, ciclo y restricciones de rol.
      */
     public function index(Request $request)
     {
         $semanaInput = $request->filled('semana') ? $request->semana : date('Y-\WW');
         $partes = explode('-W', $semanaInput);
-        $semanaFiltrar = isset($partes[1]) ? (int)$partes[1] : null;
+        $semanaFiltrar = isset($partes[1]) ? (int) $partes[1] : null;
 
         $user = auth()->user();
+        $esAdmin = $this->esAdministrador($user->rol);
+        $cicloActivoId = Ciclo::activoId();
 
         // 1. Cargamos a los Dueños y al Administrador Participativo que tengan sectores registrados
-        $productores = User::where(function($q) {
-                $q->where('rol', 'dueno')
-                  ->orWhereHas('sectorCaracteristicas');
+        $productores = User::where(function ($q) use ($esAdmin, $cicloActivoId) {
+            $q->where('rol', 'dueno')
+                ->orWhereHas('sectorCaracteristicas', function ($sub) use ($esAdmin, $cicloActivoId) {
+                    if (!$esAdmin) {
+                        $sub->where('ciclo_id', $cicloActivoId);
+                    }
+                });
+        })
+            ->whereHas('sectorCaracteristicas', function ($sub) use ($esAdmin, $cicloActivoId) {
+                if (!$esAdmin) {
+                    $sub->where('ciclo_id', $cicloActivoId);
+                }
             })
-            ->has('sectorCaracteristicas')
+            ->with(['sectorCaracteristicas' => function ($sub) use ($esAdmin, $cicloActivoId) {
+                if (!$esAdmin) {
+                    $sub->where('ciclo_id', $cicloActivoId);
+                }
+            }])
             ->orderBy('name', 'asc')
             ->get();
 
-        // Mapeo seguro en PHP para enviar a JavaScript sin errores de compilación en Blade
         $productoresFormatted = $productores->map(function ($p) {
             return [
-                'id' => $p->id,
-                'name' => $p->name,
+                'id'       => $p->id,
+                'name'     => $p->name,
                 'sectores' => $p->sectorCaracteristicas->map(function ($s) {
                     return [
                         'invernadero' => $s->invernadero,
-                        'sector' => $s->sector,
-                        'tipo' => $s->tipo ?? 'hidroponia',
+                        'sector'      => $s->sector,
+                        'tipo'        => $s->tipo ?? 'hidroponia',
                     ];
                 })->values()->toArray(),
             ];
         })->values()->toArray();
 
-        // Consultas base
         $nacionalQuery = RecepcionNacional::with(['productor']);
         $exportacionQuery = RecepcionExportacion::with(['productor']);
         $pendientesQuery = RecepcionExportacion::with(['productor'])->where('pendientes', '>', 0);
 
-        // RESTRICCIÓN POR ROL: Si es un dueño puro (que no sea admin), filtra strictly por sus sectores.
-        // Si es administrador (incluso participativo), NO se le restringe nada y ve todo.
-        if ($user->rol === 'dueno' && !str_contains($user->rol, 'administrador')) {
+        if (!$esAdmin) {
+            $nacionalQuery->where('ciclo_id', $cicloActivoId);
+            $exportacionQuery->where('ciclo_id', $cicloActivoId);
+            $pendientesQuery->where('ciclo_id', $cicloActivoId);
+        }
+
+        if ($user->rol === 'dueno' && !$esAdmin) {
             $sectoresDueño = SectorCaracteristica::where('user_id', $user->id)
+                ->where('ciclo_id', $cicloActivoId)
                 ->pluck('sector')
                 ->toArray();
 
@@ -64,17 +89,17 @@ class RecepcionController extends Controller
             $pendientesQuery->whereIn('sector_registro', $sectoresDueño);
         }
 
-        // 2. IDs de embarques ya usados para el modal
-        $idsEmbarquesConRechazo = RecepcionNacional::whereNotNull('recepcion_exportacion_id')
-            ->pluck('recepcion_exportacion_id')
-            ->toArray();
+        $idsEmbarquesConRechazoQuery = RecepcionNacional::whereNotNull('recepcion_exportacion_id');
+        if (!$esAdmin) {
+            $idsEmbarquesConRechazoQuery->where('ciclo_id', $cicloActivoId);
+        }
+        $idsEmbarquesConRechazo = $idsEmbarquesConRechazoQuery->pluck('recepcion_exportacion_id')->toArray();
 
         $embarquesExportacion = (clone $exportacionQuery)
             ->whereNotIn('id', $idsEmbarquesConRechazo)
             ->orderBy('fecha_exportacion', 'desc')
             ->get();
 
-        // 3. Recepciones Nacionales filtradas por la semana activa y rol
         $recepcionesNacionales = $nacionalQuery
             ->when($semanaFiltrar, function ($query) use ($semanaFiltrar) {
                 return $query->where('semana_nacional', $semanaFiltrar);
@@ -82,7 +107,6 @@ class RecepcionController extends Controller
             ->orderBy('fecha_nacional', 'desc')
             ->get();
 
-        // 4. Recepciones Exportaciones filtradas por la semana activa y rol
         $recepcionesExportaciones = $exportacionQuery
             ->when($semanaFiltrar, function ($query) use ($semanaFiltrar) {
                 return $query->where('semana_exportacion', $semanaFiltrar);
@@ -90,14 +114,17 @@ class RecepcionController extends Controller
             ->orderBy('fecha_exportacion', 'desc')
             ->get();
 
-        // 5. Embarques que aún tienen cajas pendientes de restituir
         $embarquesPendientesDeCajas = $pendientesQuery
             ->orderBy('fecha_exportacion', 'desc')
             ->get();
 
         $controlCondensacion = null;
         if ($semanaFiltrar) {
-            $controlCondensacion = ControlCondensacion::where('semana', $semanaFiltrar)->first();
+            $condQuery = ControlCondensacion::where('semana', $semanaFiltrar);
+            if (!$esAdmin) {
+                $condQuery->where('ciclo_id', $cicloActivoId);
+            }
+            $controlCondensacion = $condQuery->first();
         }
 
         return view('recepcion.index', [
@@ -109,7 +136,7 @@ class RecepcionController extends Controller
             'embarquesPendientesDeCajas' => $embarquesPendientesDeCajas,
             'semanaActiva'               => $semanaInput,
             'controlCondensacion'        => $controlCondensacion,
-            'semanaActual'               => $semanaFiltrar
+            'semanaActual'               => $semanaFiltrar,
         ]);
     }
 
@@ -118,6 +145,8 @@ class RecepcionController extends Controller
      */
     public function storeNacional(Request $request): RedirectResponse
     {
+        $cicloActivoId = Ciclo::activoId();
+
         // 1. SI ES UN RECHAZO OPERATIVO (CAPTURA INDIVIDUAL PREVIA INTACTA)
         if ($request->input('es_rechazo_operativo') == "1") {
             $request->validate([
@@ -134,6 +163,7 @@ class RecepcionController extends Controller
             ]);
 
             $criteriosBusqueda = [
+                'ciclo_id'        => $cicloActivoId,
                 'fecha_nacional'  => $request->fecha_nacional,
                 'productor_id'    => $request->productor_id,
                 'sector_registro' => $request->sector_registro,
@@ -181,18 +211,19 @@ class RecepcionController extends Controller
             RecepcionNacional::updateOrCreate(
                 $criteriosBusqueda,
                 [
-                    'semana_nacional'                  => $request->semana_nacional,
-                    'cajas_comercializar'              => $cajasComercial,
-                    'peso_comercializar'               => $pesoComercial,
-                    'peso_comercializar_original'      => $pesoComercialOriginal,
-                    'cajas_rechazo_procesado'          => $cajasRechazo,
-                    'peso_rechazo_procesado'           => $pesoRechazo,
-                    'peso_rechazo_procesado_original'  => $pesoRechazoOriginal,
-                    'cajas_vacias_totales'             => $cajasVacias,
-                    'total_cajas'                      => $totalCajas,
-                    'total_kg'                         => $totalKg,
-                    'capturado_por_id'                 => auth()->id(),
-                    'recepcion_exportacion_id'         => $request->recepcion_exportacion_id ?: ($registroExistente ? $registroExistente->recepcion_exportacion_id : null),
+                    'ciclo_id'                        => $cicloActivoId,
+                    'semana_nacional'                 => $request->semana_nacional,
+                    'cajas_comercializar'             => $cajasComercial,
+                    'peso_comercializar'              => $pesoComercial,
+                    'peso_comercializar_original'     => $pesoComercialOriginal,
+                    'cajas_rechazo_procesado'         => $cajasRechazo,
+                    'peso_rechazo_procesado'          => $pesoRechazo,
+                    'peso_rechazo_procesado_original' => $pesoRechazoOriginal,
+                    'cajas_vacias_totales'            => $cajasVacias,
+                    'total_cajas'                     => $totalCajas,
+                    'total_kg'                        => $totalKg,
+                    'capturado_por_id'                => auth()->id(),
+                    'recepcion_exportacion_id'        => $request->recepcion_exportacion_id ?: ($registroExistente ? $registroExistente->recepcion_exportacion_id : null),
                 ]
             );
 
@@ -210,7 +241,7 @@ class RecepcionController extends Controller
                         : $embarque->peso_neto_fijo;
 
                     $embarque->update([
-                        'peso_neto_fijo' => $pesoNetoFijo
+                        'peso_neto_fijo' => $pesoNetoFijo,
                     ]);
                 }
             }
@@ -220,20 +251,21 @@ class RecepcionController extends Controller
 
         // 2. SI ES ENTRADA NACIONAL MÚLTIPLE (PROCESA LA LISTA DE RENGLONES)
         $request->validate([
-            'fecha_nacional'                        => ['required', 'date'],
-            'semana_nacional'                       => ['required', 'integer'],
-            'nacionales'                            => ['required', 'array', 'min:1'],
-            'nacionales.*.productor_id'             => ['required', 'exists:users,id'],
-            'nacionales.*.sector_registro'          => ['required', 'string'],
-            'nacionales.*.cajas_comercializar'      => ['nullable', 'integer', 'min:0'],
-            'nacionales.*.peso_comercializar'       => ['nullable', 'numeric', 'min:0'],
-            'nacionales.*.cajas_rechazo_procesado'  => ['nullable', 'integer', 'min:0'],
-            'nacionales.*.peso_rechazo_procesado'   => ['nullable', 'numeric', 'min:0'],
-            'nacionales.*.cajas_vacias_totales'     => ['nullable', 'integer', 'min:0'],
+            'fecha_nacional'                       => ['required', 'date'],
+            'semana_nacional'                      => ['required', 'integer'],
+            'nacionales'                           => ['required', 'array', 'min:1'],
+            'nacionales.*.productor_id'            => ['required', 'exists:users,id'],
+            'nacionales.*.sector_registro'         => ['required', 'string'],
+            'nacionales.*.cajas_comercializar'     => ['nullable', 'integer', 'min:0'],
+            'nacionales.*.peso_comercializar'      => ['nullable', 'numeric', 'min:0'],
+            'nacionales.*.cajas_rechazo_procesado' => ['nullable', 'integer', 'min:0'],
+            'nacionales.*.peso_rechazo_procesado'  => ['nullable', 'numeric', 'min:0'],
+            'nacionales.*.cajas_vacias_totales'    => ['nullable', 'integer', 'min:0'],
         ]);
 
         foreach ($request->nacionales as $item) {
             $criteriosBusqueda = [
+                'ciclo_id'        => $cicloActivoId,
                 'fecha_nacional'  => $request->fecha_nacional,
                 'productor_id'    => $item['productor_id'],
                 'sector_registro' => $item['sector_registro'],
@@ -241,11 +273,11 @@ class RecepcionController extends Controller
 
             $registroExistente = RecepcionNacional::where($criteriosBusqueda)->first();
 
-            $inputCajasCom = isset($item['cajas_comercializar']) && $item['cajas_comercializar'] !== '' ? (int)$item['cajas_comercializar'] : null;
-            $inputPesoCom  = isset($item['peso_comercializar']) && $item['peso_comercializar'] !== '' ? (float)$item['peso_comercializar'] : null;
-            $inputCajasRec = isset($item['cajas_rechazo_procesado']) && $item['cajas_rechazo_procesado'] !== '' ? (int)$item['cajas_rechazo_procesado'] : null;
-            $inputPesoRec  = isset($item['peso_rechazo_procesado']) && $item['peso_rechazo_procesado'] !== '' ? (float)$item['peso_rechazo_procesado'] : null;
-            $inputCajasVac = isset($item['cajas_vacias_totales']) && $item['cajas_vacias_totales'] !== '' ? (int)$item['cajas_vacias_totales'] : null;
+            $inputCajasCom = isset($item['cajas_comercializar']) && $item['cajas_comercializar'] !== '' ? (int) $item['cajas_comercializar'] : null;
+            $inputPesoCom  = isset($item['peso_comercializar']) && $item['peso_comercializar'] !== '' ? (float) $item['peso_comercializar'] : null;
+            $inputCajasRec = isset($item['cajas_rechazo_procesado']) && $item['cajas_rechazo_procesado'] !== '' ? (int) $item['cajas_rechazo_procesado'] : null;
+            $inputPesoRec  = isset($item['peso_rechazo_procesado']) && $item['peso_rechazo_procesado'] !== '' ? (float) $item['peso_rechazo_procesado'] : null;
+            $inputCajasVac = isset($item['cajas_vacias_totales']) && $item['cajas_vacias_totales'] !== '' ? (int) $item['cajas_vacias_totales'] : null;
 
             if ($registroExistente) {
                 $cajasComercial = (!is_null($inputCajasCom) && $inputCajasCom > 0) ? $inputCajasCom : $registroExistente->cajas_comercializar;
@@ -273,18 +305,19 @@ class RecepcionController extends Controller
             RecepcionNacional::updateOrCreate(
                 $criteriosBusqueda,
                 [
-                    'semana_nacional'                  => $request->semana_nacional,
-                    'cajas_comercializar'              => $cajasComercial,
-                    'peso_comercializar'               => $pesoComercial,
-                    'peso_comercializar_original'      => $pesoComercialOriginal,
-                    'cajas_rechazo_procesado'          => $cajasRechazo,
-                    'peso_rechazo_procesado'           => $pesoRechazo,
-                    'peso_rechazo_procesado_original'  => $pesoRechazoOriginal,
-                    'cajas_vacias_totales'             => $cajasVacias,
-                    'total_cajas'                      => $totalCajas,
-                    'total_kg'                         => $totalKg,
-                    'capturado_por_id'                 => auth()->id(),
-                    'recepcion_exportacion_id'         => $registroExistente ? $registroExistente->recepcion_exportacion_id : null,
+                    'ciclo_id'                        => $cicloActivoId,
+                    'semana_nacional'                 => $request->semana_nacional,
+                    'cajas_comercializar'             => $cajasComercial,
+                    'peso_comercializar'              => $pesoComercial,
+                    'peso_comercializar_original'     => $pesoComercialOriginal,
+                    'cajas_rechazo_procesado'         => $cajasRechazo,
+                    'peso_rechazo_procesado'          => $pesoRechazo,
+                    'peso_rechazo_procesado_original' => $pesoRechazoOriginal,
+                    'cajas_vacias_totales'            => $cajasVacias,
+                    'total_cajas'                     => $totalCajas,
+                    'total_kg'                        => $totalKg,
+                    'capturado_por_id'                => auth()->id(),
+                    'recepcion_exportacion_id'        => $registroExistente ? $registroExistente->recepcion_exportacion_id : null,
                 ]
             );
         }
@@ -311,8 +344,11 @@ class RecepcionController extends Controller
             'embarques.*.peso_exportacion' => ['required', 'numeric', 'min:0'],
         ]);
 
+        $cicloActivoId = Ciclo::activoId();
+
         foreach ($request->embarques as $item) {
             RecepcionExportacion::create([
+                'ciclo_id'           => $cicloActivoId,
                 'semana_exportacion' => $request->semana_exportacion,
                 'fecha_exportacion'  => $request->fecha_exportacion,
                 'productor_id'       => $item['productor_id'],
@@ -351,7 +387,7 @@ class RecepcionController extends Controller
 
         $exportacion->update([
             'restituidas' => $nuevoRestituidas,
-            'pendientes'  => $nuevoPendiente >= 0 ? $nuevoPendiente : 0
+            'pendientes'  => $nuevoPendiente >= 0 ? $nuevoPendiente : 0,
         ]);
 
         return redirect()->route('recepcion.index')
@@ -388,7 +424,7 @@ class RecepcionController extends Controller
         $nuevoTotalKg = $nuevoPesoComercial + $nuevoPesoRechazo;
 
         $registro->update([
-            'weight_comercializar_original'     => $pesoComercialOriginal,
+            'peso_comercializar_original'     => $pesoComercialOriginal,
             'peso_comercializar'              => $nuevoPesoComercial,
             'peso_rechazo_procesado_original' => $pesoRechazoOriginal,
             'peso_rechazo_procesado'          => $nuevoPesoRechazo,
@@ -420,7 +456,7 @@ class RecepcionController extends Controller
      */
     public function destroyExportacion($id): RedirectResponse
     {
-        if (auth()->user()->rol !== 'administrador') {
+        if (!$this->esAdministrador(auth()->user()->rol)) {
             abort(403, 'Acción no autorizada.');
         }
 
@@ -440,7 +476,7 @@ class RecepcionController extends Controller
 
         return view('recepcion.show', [
             'registro' => $registro,
-            'tipo'     => 'exportacion'
+            'tipo'     => 'exportacion',
         ]);
     }
 
@@ -476,7 +512,7 @@ class RecepcionController extends Controller
 
         return view('recepcion.show', [
             'registro' => $registro,
-            'tipo'     => $tipo
+            'tipo'     => $tipo,
         ]);
     }
 
@@ -494,19 +530,23 @@ class RecepcionController extends Controller
         ]);
 
         try {
+            $cicloActivoId = Ciclo::activoId();
             $fechaFormateada = \Carbon\Carbon::parse($request->fecha)->format('Y-m-d');
-            $controlCondensacion = \DB::table('control_condensaciones')->whereDate('fecha', $fechaFormateada)->first();
+            $controlCondensacion = \DB::table('control_condensaciones')
+                ->whereDate('fecha', $fechaFormateada)
+                ->where('ciclo_id', $cicloActivoId)
+                ->first();
 
             $agroparkExistente = $request->has('agropark') && $request->agropark !== null
-                ? (float)$request->agropark
+                ? (float) $request->agropark
                 : ($controlCondensacion->agropark ?? 0.0);
 
             $cajasEnviadasExistentes = $request->has('cajas_enviadas') && $request->cajas_enviadas !== null
-                ? (int)$request->cajas_enviadas
+                ? (int) $request->cajas_enviadas
                 : ($controlCondensacion->cajas_enviadas ?? 0);
 
-            $empacadosGlobal = $request->filled('total_empacados_global') ? (float)$request->total_empacados_global : ($controlCondensacion->total_empacados_global ?? 0.00);
-            $nacionalGlobal = $request->filled('total_nacional_global') ? (float)$request->total_nacional_global : ($controlCondensacion->total_nacional_global ?? 0.00);
+            $empacadosGlobal = $request->filled('total_empacados_global') ? (float) $request->total_empacados_global : ($controlCondensacion->total_empacados_global ?? 0.00);
+            $nacionalGlobal = $request->filled('total_nacional_global') ? (float) $request->total_nacional_global : ($controlCondensacion->total_nacional_global ?? 0.00);
 
             $resultado1 = $agroparkExistente - $nacionalGlobal;
             $resultado2_factor = 0.00;
@@ -516,12 +556,16 @@ class RecepcionController extends Controller
             }
 
             $semanaCalculada = $request->filled('semana')
-                ? (int)$request->semana
-                : (int)\Carbon\Carbon::parse($fechaFormateada)->weekOfYear;
+                ? (int) $request->semana
+                : (int) \Carbon\Carbon::parse($fechaFormateada)->weekOfYear;
 
             \DB::table('control_condensaciones')->updateOrInsert(
-                ['fecha' => $fechaFormateada],
                 [
+                    'fecha'    => $fechaFormateada,
+                    'ciclo_id' => $cicloActivoId,
+                ],
+                [
+                    'ciclo_id'               => $cicloActivoId,
                     'semana'                 => $semanaCalculada,
                     'agropark'               => $agroparkExistente,
                     'cajas_enviadas'         => $cajasEnviadasExistentes,
@@ -529,23 +573,25 @@ class RecepcionController extends Controller
                     'total_nacional_global'  => $nacionalGlobal,
                     'factor_multiplicador'   => $resultado2_factor,
                     'created_at'             => $controlCondensacion->created_at ?? now(),
-                    'updated_at'             => now()
+                    'updated_at'             => now(),
                 ]
             );
 
-            $recepcionesDelDia = RecepcionExportacion::whereDate('fecha_exportacion', $fechaFormateada)->get();
+            $recepcionesDelDia = RecepcionExportacion::whereDate('fecha_exportacion', $fechaFormateada)
+                ->where('ciclo_id', $cicloActivoId)
+                ->get();
 
             $sumaPesosDiarios = $recepcionesDelDia->sum(function ($item) {
-                return !is_null($item->peso_neto_fijo) ? (float)$item->peso_neto_fijo : (float)$item->peso_exportacion;
+                return !is_null($item->peso_neto_fijo) ? (float) $item->peso_neto_fijo : (float) $item->peso_exportacion;
             });
 
             if ($sumaPesosDiarios > 0 && $agroparkExistente > 0) {
                 foreach ($recepcionesDelDia as $registro) {
                     if (!is_null($registro->peso_neto_fijo)) {
-                        $pesoNeto = (float)$registro->peso_neto_fijo;
+                        $pesoNeto = (float) $registro->peso_neto_fijo;
                     } else {
                         $pesoRechazo = $registro->receccionesNacionales ? $registro->receccionesNacionales->sum('peso_rechazo_procesado') : 0;
-                        $pesoNeto = (float)$registro->peso_exportacion - $pesoRechazo;
+                        $pesoNeto = (float) $registro->peso_exportacion - $pesoRechazo;
                     }
                     $pesoNeto = $pesoNeto >= 0 ? $pesoNeto : 0;
 
@@ -562,20 +608,23 @@ class RecepcionController extends Controller
 
                     if ($resultado2_factor > 0) {
                         $empacadosFinalCalculado = ($destinoCalculado - $resultado3_nacional) * $resultado2_factor;
-                        if ($empacadosFinalCalculado < 0) $empacadosFinalCalculado = 0;
+                        if ($empacadosFinalCalculado < 0) {
+                            $empacadosFinalCalculado = 0;
+                        }
                     }
 
                     $rechazoPostExistente = \DB::table('reportes')
                         ->where('recepcion_exportacion_id', $registro->id)
                         ->value('rechazo_post') ?? 0.00;
 
-                    $aceptadosKgGuardar = $pesoNeto - (float)$rechazoPostExistente;
+                    $aceptadosKgGuardar = $pesoNeto - (float) $rechazoPostExistente;
                     $aceptadosKgGuardar = $aceptadosKgGuardar >= 0 ? $aceptadosKgGuardar : 0.00;
 
                     \DB::table('reportes')
                         ->updateOrInsert(
                             ['recepcion_exportacion_id' => $registro->id],
                             [
+                                'ciclo_id'      => $cicloActivoId,
                                 'user_id'       => $registro->productor_id,
                                 'sector'        => $registro->sector_registro,
                                 'destino'       => $destinoCalculado,
@@ -585,7 +634,7 @@ class RecepcionController extends Controller
                                 'aceptados_kg'  => $aceptadosKgGuardar,
                                 'aprobado'      => \DB::table('reportes')->where('recepcion_exportacion_id', $registro->id)->value('aprobado') ?? false,
                                 'created_at'    => \DB::table('reportes')->where('recepcion_exportacion_id', $registro->id)->value('created_at') ?? now(),
-                                'updated_at'    => now()
+                                'updated_at'    => now(),
                             ]
                         );
                 }

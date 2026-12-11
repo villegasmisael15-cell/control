@@ -12,6 +12,7 @@ class ManejoFertilizante extends Model
     protected $table = 'manejo_fertilizantes';
 
     protected $fillable = [
+        'ciclo_id',
         'bitacora_id',
         'tanque',
         'tipo_solucion',

@@ -37,16 +37,42 @@
     </nav>
 
     <main class="max-w-[95%] mx-auto px-4 py-8 w-full flex-grow">
-        <div class="mb-8">
-            <h1 class="text-2xl font-bold text-gray-800">Panel Principal</h1>
-            <p class="text-gray-600 text-sm mt-1">Bienvenido al sistema. Selecciona un módulo para comenzar a trabajar.</p>
+        @php
+            $cicloActivo = \App\Models\Ciclo::activo();
+            $esAdmin = str_contains((string) auth()->user()->rol, 'administrador') || auth()->user()->rol === 'admin_general';
+        @endphp
+
+        @if (session('status'))
+        <div class="mb-6 p-4 bg-emerald-50 border-l-4 border-emerald-500 rounded-r-xl text-emerald-800 text-sm font-semibold shadow-sm">
+            {{ session('status') }}
+        </div>
+        @endif
+
+        <div class="mb-8 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+            <div>
+                <h1 class="text-2xl font-bold text-gray-800">Panel Principal</h1>
+                <p class="text-gray-600 text-sm mt-1">
+                    Bienvenido al sistema. Selecciona un módulo para comenzar a trabajar.
+                    <span class="ml-2 inline-flex items-center gap-1 bg-emerald-100 text-emerald-800 text-xs font-bold px-2.5 py-0.5 rounded-full">
+                        <i class="fa-solid fa-rotate text-[10px]"></i> {{ $cicloActivo->nombre }}
+                    </span>
+                </p>
+            </div>
+
+            @if($esAdmin)
+            <button type="button" onclick="abrirModalReinicioCiclo()" class="bg-red-600 hover:bg-red-700 text-white font-bold px-4 py-2.5 rounded-lg text-xs sm:text-sm transition shadow flex items-center gap-2 cursor-pointer">
+                <i class="fa-solid fa-rotate-right"></i> Reiniciar Ciclo
+            </button>
+            @endif
         </div>
 
         {{-- ⚙️ RECUADRO DE GESTIÓN / MODIFICACIÓN DE CARACTERÍSTICAS DE SECTORES (Solo para Dueños/Operadores) --}}
         @if(auth()->user()->rol !== 'admin_general')
         @php
             $user = auth()->user();
-            $misSectores = \App\Models\SectorCaracteristica::where('user_id', $user->id)->get();
+            $misSectores = \App\Models\SectorCaracteristica::where('user_id', $user->id)
+                ->where('ciclo_id', $cicloActivo->id)
+                ->get();
         @endphp
 
         @if($misSectores->count() > 0)
@@ -239,6 +265,59 @@
 
         </div>
     </main>
+
+    @if($esAdmin)
+    <div id="modalReinicioCiclo" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4">
+        <div class="bg-white rounded-xl shadow-xl border border-gray-200 max-w-md w-full overflow-hidden">
+            <div class="bg-red-50 px-5 py-4 border-b border-red-100 flex items-center gap-3">
+                <div class="w-10 h-10 rounded-full bg-red-100 text-red-600 flex items-center justify-center shrink-0">
+                    <i class="fa-solid fa-triangle-exclamation"></i>
+                </div>
+                <div>
+                    <h3 class="text-base font-bold text-gray-900">Reiniciar Ciclo</h3>
+                    <p class="text-xs text-gray-600">Se abrirá un nuevo ciclo operativo.</p>
+                </div>
+            </div>
+
+            <div class="p-5 text-sm text-gray-700">
+                <p>Los registros anteriores se conservarán para el administrador, pero los usuarios deberán volver a hacer su registro inicial.</p>
+            </div>
+
+            <div class="bg-gray-50 px-5 py-3.5 border-t border-gray-100 flex items-center justify-end gap-2">
+                <button type="button" onclick="cerrarModalReinicioCiclo()" class="px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold text-gray-700 bg-white border border-gray-300 hover:bg-gray-100 transition cursor-pointer">
+                    Cancelar
+                </button>
+
+                <form method="POST" action="{{ route('ciclo.reiniciar') }}">
+                    @csrf
+                    <button type="submit" class="px-4 py-2 rounded-lg text-xs sm:text-sm font-bold text-white bg-red-600 hover:bg-red-700 transition shadow flex items-center gap-2 cursor-pointer">
+                        <i class="fa-solid fa-rotate-right"></i> Confirmar reinicio
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        function abrirModalReinicioCiclo() {
+            const modal = document.getElementById('modalReinicioCiclo');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function cerrarModalReinicioCiclo() {
+            const modal = document.getElementById('modalReinicioCiclo');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        document.getElementById('modalReinicioCiclo')?.addEventListener('click', function (e) {
+            if (e.target === this) {
+                cerrarModalReinicioCiclo();
+            }
+        });
+    </script>
+    @endif
 
     <footer class="bg-white border-t border-gray-200 py-4 text-center text-sm text-gray-500 w-full mt-auto">
         &copy; {{ date('Y') }} Sistema Control. Todos los derechos reservados.

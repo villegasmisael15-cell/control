@@ -3,6 +3,7 @@
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Http\Request;
+use App\Models\Ciclo;
 use App\Http\Controllers\MonitoreoClimaRiegoController;
 use App\Http\Controllers\UsuarioController;
 use App\Http\Controllers\RecepcionController;
@@ -13,6 +14,7 @@ use App\Http\Controllers\SanidadNutricionBitacoraController;
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\SensorController;
 use App\Http\Controllers\Api\InvernaderoController;
+
 // Redireccionar la raíz al login si no está autenticado, o al dashboard si ya inició sesión
 Route::get('/', function () {
     return Auth::check() ? redirect('/dashboard') : redirect('/register');
@@ -21,16 +23,17 @@ Route::get('/', function () {
 // Todas las rutas dentro de este grupo requerirán LOGIN obligatorio
 Route::middleware(['auth', 'verified'])->group(function () {
 
-    // Vista del Dashboard Principal (MODIFICADA: Resuelve el tablero vacío del admin_general)
+    // Vista del Dashboard Principal
     Route::get('/dashboard', function () {
         $user = auth()->user();
+        $cicloActivoId = Ciclo::activoId();
 
         if ($user->rol === 'admin_general') {
-            // El administrador general puede ver todos los registros del sistema
             $sectores = \App\Models\SectorCaracteristica::all();
         } else {
-            // El operador solo ve los invernaderos y sectores que pertenecen estrictamente a su user_id
-            $sectores = \App\Models\SectorCaracteristica::where('user_id', $user->id)->get();
+            $sectores = \App\Models\SectorCaracteristica::where('user_id', $user->id)
+                ->where('ciclo_id', $cicloActivoId)
+                ->get();
         }
 
         return view('dashboard', compact('sectores'));
@@ -64,26 +67,27 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/suelo/{id}/editar', [SueloMonitoreoController::class, 'edit'])->name('suelo.edit');
     Route::put('/suelo/{id}', [SueloMonitoreoController::class, 'update'])->name('suelo.update');
 
-    // AQUI ES DONDE PEGAS LA NUEVA RUTA POST
     Route::post('/sectores/crear', function (\Illuminate\Http\Request $request) {
-    $request->validate([
-        'invernadero' => 'required|string',
-        'sector'      => 'required|string',
-        'tipo'        => 'required|string|in:hidroponia,suelo'
-    ]);
+        $request->validate([
+            'invernadero' => 'required|string',
+            'sector'      => 'required|string',
+            'tipo'        => 'required|string|in:hidroponia,suelo',
+        ]);
 
-    // Usamos firstOrCreate, pero ahora el 'tipo' es parte de la clave principal para diferenciarlos
-    \App\Models\SectorCaracteristica::firstOrCreate(
-        [
-            'user_id'     => auth()->id(),
-            'invernadero' => $request->invernadero,
-            'sector'      => $request->sector,
-            'tipo'        => $request->tipo, // <-- Ahora Laravel sabe que si cambia el tipo, es un sector diferente
-        ]
-    );
+        $cicloActivoId = Ciclo::activoId();
 
-    return redirect()->route('dashboard');
-})->name('sectores.almacenar');
+        \App\Models\SectorCaracteristica::firstOrCreate(
+            [
+                'ciclo_id'    => $cicloActivoId,
+                'user_id'     => auth()->id(),
+                'invernadero' => $request->invernadero,
+                'sector'      => $request->sector,
+                'tipo'        => $request->tipo,
+            ]
+        );
+
+        return redirect()->route('dashboard');
+    })->name('sectores.almacenar');
 
     // 3. IMPLEMENTACIÓN: REGISTRO OBLIGATORIO Y EDICIÓN DE CARACTERÍSTICAS DE SECTOR
     Route::get('/sectores/configurar-inicial/{sector?}/{invernadero?}', function ($sector = null, $invernadero = null) {
@@ -93,15 +97,17 @@ Route::middleware(['auth', 'verified'])->group(function () {
             return redirect('/dashboard');
         }
 
-        // Si se pasan por la URL (desde el botón Editar del Dashboard), buscamos ese sector exacto
+        $cicloActivoId = Ciclo::activoId();
+
         if ($sector && $invernadero) {
             $pendiente = \App\Models\SectorCaracteristica::where('user_id', $user->id)
+                ->where('ciclo_id', $cicloActivoId)
                 ->where('sector', $sector)
                 ->where('invernadero', $invernadero)
                 ->first();
         } else {
-            // Si entra de forma normal, busca el primer registro pendiente
             $pendiente = \App\Models\SectorCaracteristica::where('user_id', $user->id)
+                ->where('ciclo_id', $cicloActivoId)
                 ->where(function ($query) {
                     $query->whereNull('variedad')->orWhere('variedad', '');
                 })
@@ -119,34 +125,34 @@ Route::middleware(['auth', 'verified'])->group(function () {
     })->name('sectores.editar');
 
     Route::post('/sectores/configurar-inicial', function (Request $request) {
-        // 1. Actualizamos la validación
         $request->validate([
             'invernadero'        => 'required|string',
             'sector'             => 'required|string',
-            'tipo'               => 'required|string|in:hidroponia,suelo', // <-- Validamos que el tipo exista y sea correcto
+            'tipo'               => 'required|string|in:hidroponia,suelo',
             'superficie_m2'      => 'required|numeric|min:1',
             'variedad'           => 'required|string|max:255',
             'numero_plantas'     => 'required|integer|min:1',
-            'macetas_por_gotero' => 'required_if:tipo,hidroponia|nullable|integer|min:1', // <-- Solo es obligatorio en hidroponía
+            'macetas_por_gotero' => 'required_if:tipo,hidroponia|nullable|integer|min:1',
             'fecha_trasplante'   => 'required|date',
         ]);
 
         $user = auth()->user();
+        $cicloActivoId = Ciclo::activoId();
 
-        // 2. Actualizamos amarrado estrictamente al USUARIO, INVERNADEROS Y SECTOR exactos
         \App\Models\SectorCaracteristica::updateOrCreate(
             [
+                'ciclo_id'    => $cicloActivoId,
                 'user_id'     => $user->id,
                 'invernadero' => $request->invernadero,
                 'sector'      => $request->sector,
-                'tipo'        => $request->tipo // <-- LO MOVIMOS AQUÍ ARRIBA (Criterio de búsqueda)
+                'tipo'        => $request->tipo,
             ],
             [
                 'superficie_m2'      => $request->superficie_m2,
                 'variedad'           => $request->variedad,
                 'numero_plantas'     => $request->numero_plantas,
                 'macetas_por_gotero' => $request->macetas_por_gotero,
-                'fecha_trasplante'   => $request->fecha_trasplante
+                'fecha_trasplante'   => $request->fecha_trasplante,
             ]
         );
 
@@ -164,7 +170,6 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/sanidad-nutricion', [SanidadNutricionBitacoraController::class, 'index'])->name('sanidad.index');
     Route::get('/sanidad-nutricion/nuevo', [SanidadNutricionBitacoraController::class, 'create'])->name('sanidad.create');
     Route::post('/sanidad-nutricion/guardar', [SanidadNutricionBitacoraController::class, 'store'])->name('sanidad.store');
-    // =========================================================================
 
     // 2. RUTAS PRIVADAS (Exclusivas de Administrador)
     Route::middleware('can:es-administrador')->group(function () {
@@ -185,8 +190,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/telemetria/en-vivo', [SensorController::class, 'obtenerDatosEnVivo'])->name('telemetria.envivo');
         Route::get('/telemetria/historial/{tipo}', [SensorController::class, 'historial'])->name('telemetria.historial');
         Route::post('/telemetria/alertas/{id}/aceptar', [SensorController::class, 'aceptarAlerta'])->name('telemetria.alerta.aceptar');
+        Route::post('/ciclo/reiniciar', [App\Http\Controllers\CicloController::class, 'reiniciar'])->name('ciclo.reiniciar');
     });
-}); // Cierre correcto del middleware global group
+});
 
 // Las rutas de autenticación de Breeze (Login, Registro, etc.) se cargan aquí:
 require __DIR__ . '/auth.php';

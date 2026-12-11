@@ -8,15 +8,16 @@ use Illuminate\Database\Eloquent\Model;
 class MonitoreoClimaRiego extends Model
 {
     use HasFactory;
+
     public function user()
     {
         return $this->belongsTo(User::class, 'user_id');
     }
-    // Le indicamos a Laravel el nombre exacto de la tabla
+
     protected $table = 'monitoreo_clima_riegos';
 
-    // Habilitamos los campos para poder registrar datos de golpe
     protected $fillable = [
+        'ciclo_id',
         'user_id',
         'fecha',
         'sector',
