@@ -28,7 +28,7 @@ class ExportarYLimpiarSensores extends Command
         $totalEnviadosYLimpiados = 0;
         $loteNumero = 0;
 
-       while (true) {
+        while (true) {
             $registrosChunk = DB::table('sensores_invernadero')
                 ->where('created_at', '<', $limiteFecha)
                 ->orderBy('id', 'asc')
@@ -65,7 +65,8 @@ class ExportarYLimpiarSensores extends Command
                 ) {
                     $grupos['invernadero3']->push($reg);
                 } elseif (
-                    str_contains($idNorm, 'ELECTROVALV')
+                    str_contains($idNorm, 'ELECTROVALBUL')
+                    || str_contains($idNorm, 'ELECTROVALV')
                     || str_contains($idNorm, 'ELECTROVÁLV')
                 ) {
                     $grupos['electrovalvulas']->push($reg);
